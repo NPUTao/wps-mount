@@ -26,8 +26,18 @@ internal static class Program
         };
     }
 
+    private static Mutex? _single;
+
     private static int RunTray()
     {
+        // 单实例保护：已有实例（多半隐藏在托盘）时，让它弹出主窗口，自己直接退出——
+        // 否则双开会抢盘符/端口/上传队列，是“越用越卡”的典型来源。
+        _single = new Mutex(true, "WpsMount-SingleInstance", out var first);
+        if (!first)
+        {
+            try { EventWaitHandle.OpenExisting("WpsMount-ShowMain").Set(); } catch { }
+            return 0;
+        }
         return AppBuilder.Configure<App>()
             .UsePlatformDetect()
             .StartWithClassicDesktopLifetime(Array.Empty<string>());

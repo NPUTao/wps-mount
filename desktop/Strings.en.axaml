@@ -31,6 +31,8 @@
   <x:String x:Key="s.settings.title">Settings</x:String>
   <x:String x:Key="s.lang.title">Language</x:String>
   <x:String x:Key="s.lang.hint">UI language, applies instantly</x:String>
+  <x:String x:Key="s.close.title">Close-button behavior</x:String>
+  <x:String x:Key="s.close.hint">What the ✕ button does: minimize to tray (recommended, mounts keep running) or exit the app</x:String>
   <x:String x:Key="s.pass.title">Mount password</x:String>
   <x:String x:Key="s.pass.hint">Used by Windows / RaiDrive when logging into this service (NOT your WPS password)</x:String>
   <x:String x:Key="s.pass.btn">Set password</x:String>

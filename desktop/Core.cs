@@ -66,6 +66,12 @@ public sealed class AppConfig
     /// <summary>界面语言（zh/en）</summary>
     public string Language = "zh";
 
+    /// <summary>关闭按钮行为：tray = 最小化到托盘（默认），exit = 直接退出</summary>
+    public string CloseAction = "tray";
+
+    /// <summary>关闭提示已展示过（首次点 ✕ 弹提示，之后按设置走）</summary>
+    public bool CloseHintShown;
+
     /// <summary>缓存根目录（确保存在）：配置了 cache_dir 用之，否则系统临时目录。</summary>
     public string CacheRoot
     {
@@ -125,6 +131,8 @@ public sealed class AppConfig
         delete_timeout_sec = 300
         cache_dir = ""
         language = "zh"
+        close_action = "tray"
+        close_hint_shown = false
 
         [mount]
         root_group = ""
@@ -185,6 +193,8 @@ public sealed class AppConfig
                     else if (key == "delete_timeout_sec") cfg.DeleteTimeoutSec = (int)ToLong(val, cfg.DeleteTimeoutSec);
                     else if (key == "cache_dir") cfg.CacheDir = val;
                     else if (key == "language") cfg.Language = val == "en" ? "en" : "zh";
+                    else if (key == "close_action") cfg.CloseAction = val == "exit" ? "exit" : "tray";
+                    else if (key == "close_hint_shown") cfg.CloseHintShown = val == "true";
                     break;
                 case "mount":
                     if (key == "root_group") cfg.RootGroup = val;
@@ -288,6 +298,22 @@ public static class ConfigStore
     {
         var text = ReadAll(path);
         text = ReplaceKey(text, "language", "language = " + EscapeToml(code == "en" ? "en" : "zh"), "behavior");
+        WriteAll(path, text);
+    }
+
+    /// <summary>保存关闭按钮行为（tray/exit）</summary>
+    public static void SaveCloseAction(string path, string action)
+    {
+        var text = ReadAll(path);
+        text = ReplaceKey(text, "close_action", "close_action = " + EscapeToml(action == "exit" ? "exit" : "tray"), "behavior");
+        WriteAll(path, text);
+    }
+
+    /// <summary>保存“关闭提示已展示”标记</summary>
+    public static void SaveCloseHintShown(string path, bool shown)
+    {
+        var text = ReadAll(path);
+        text = ReplaceKey(text, "close_hint_shown", "close_hint_shown = " + (shown ? "true" : "false"), "behavior");
         WriteAll(path, text);
     }
 

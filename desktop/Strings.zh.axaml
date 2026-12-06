@@ -31,6 +31,8 @@
   <x:String x:Key="s.settings.title">设置</x:String>
   <x:String x:Key="s.lang.title">语言</x:String>
   <x:String x:Key="s.lang.hint">界面语言，立即生效</x:String>
+  <x:String x:Key="s.close.title">关闭按钮行为</x:String>
+  <x:String x:Key="s.close.hint">点右上角 ✕ 时：最小化到托盘（推荐，挂载不中断、后台常驻）或直接退出程序</x:String>
   <x:String x:Key="s.pass.title">挂载密码</x:String>
   <x:String x:Key="s.pass.hint">系统映射 / RaiDrive 登录本服务时使用（不是 WPS 密码）</x:String>
   <x:String x:Key="s.pass.btn">设置密码</x:String>

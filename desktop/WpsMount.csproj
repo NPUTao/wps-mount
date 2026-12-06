@@ -20,6 +20,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 内存优先：GC 尽量积极归还内存给 OS（挂载盘是 IO 密集型，CPU 损失可忽略） -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="9" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Watt-Toolkit 同款 UI 框架：Avalonia + Fluent 主题 -->
     <PackageReference Include="Avalonia" Version="*" />
     <PackageReference Include="Avalonia.Desktop" Version="*" />

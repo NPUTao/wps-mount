@@ -24,8 +24,10 @@ public partial class MainWindow : Window
     private bool _forceClose;
     private bool _suppressAuto;
     private bool _exiting;          // 托盘“退出”已请求（等待上传中）
+    private bool _closePrompting;   // 关闭提示框展示中（防重入）
     private TrayIcon? _tray;        // 托盘常驻
-    private DispatcherTimer? _trimTimer; // 空闲工作集修剪
+    private DispatcherTimer? _trimTimer; // 托盘期间工作集修剪（仅隐藏时跑）
+    private EventWaitHandle? _showSignal; // 二次启动唤醒信号
 
     // 侧栏导航
     private Button _navHome = null!, _navMounts = null!, _navSettings = null!, _navLog = null!;
@@ -40,7 +42,7 @@ public partial class MainWindow : Window
     private Button _btnPassword = null!, _btnFolder = null!, _btnCheck = null!, _btnExit = null!, _btnSpeed = null!, _btnUpdate = null!, _btnUpdateAll = null!, _btnProbe = null!, _btnWikiProbe = null!, _btnBehavior = null!;
     private TextBox _numUp = null!, _numDown = null!, _numStall = null!, _numDelete = null!, _numCache = null!;
     private ListBox _lbDeps = null!;
-    private ComboBox _cmbFsMode = null!, _cmbLang = null!;
+    private ComboBox _cmbFsMode = null!, _cmbLang = null!, _cmbCloseAction = null!;
     private CheckBox _chkAuto = null!, _chkAutoStart = null!;
     private Button _btnCacheClean = null!, _btnCacheDir = null!;
     private TextBlock _txtCacheTmp = null!, _txtCacheRec = null!;
@@ -131,6 +133,7 @@ public partial class MainWindow : Window
         _lbDeps = Find<ListBox>("lbDeps");
         _cmbFsMode = Find<ComboBox>("cmbFsMode");
         _cmbLang = Find<ComboBox>("cmbLang");
+        _cmbCloseAction = Find<ComboBox>("cmbCloseAction");
         _numStall = Find<TextBox>("numStall");
         _numDelete = Find<TextBox>("numDelete");
         _numCache = Find<TextBox>("numCache");
@@ -211,7 +214,19 @@ public partial class MainWindow : Window
         _suppressLang = true;
         _cmbLang.ItemsSource = new List<string> { "中文", "English" };
         _cmbLang.SelectedIndex = _cfg.Language == "en" ? 1 : 0;
+        _cmbCloseAction.ItemsSource = new List<string> { Lang.T("最小化到托盘（推荐）", "Minimize to tray (recommended)"), Lang.T("直接退出", "Exit directly") };
+        _cmbCloseAction.SelectedIndex = _cfg.CloseAction == "exit" ? 1 : 0;
         _suppressLang = false;
+        _cmbCloseAction.SelectionChanged += (_, _) =>
+        {
+            if (_suppressLang) return;
+            var act = _cmbCloseAction.SelectedIndex == 1 ? "exit" : "tray";
+            try { ConfigStore.SaveCloseAction(Paths.ConfigFile, act); } catch (Exception ex) { AppendLog("❌ 保存失败：" + ex.Message); }
+            ReloadConfig();
+            AppendLog(act == "exit"
+                ? "✅ 关闭按钮已设为：直接退出"
+                : "✅ 关闭按钮已设为：最小化到托盘");
+        };
         _cmbLang.SelectionChanged += (_, _) =>
         {
             if (_suppressLang) return;
@@ -225,6 +240,9 @@ public partial class MainWindow : Window
             _cmbFsMode.ItemsSource = new List<string> { Lang.T("自动（推荐）", "Auto (recommended)"), Lang.T("本地磁盘（WinFsp）", "Local disk (WinFsp)"), Lang.T("网络盘（WebDAV）", "Network drive (WebDAV)") };
             _cmbFsMode.SelectedIndex = fsIdx;
             _suppressFsMode = false;
+            var caIdx = _cmbCloseAction.SelectedIndex;
+            _cmbCloseAction.ItemsSource = new List<string> { Lang.T("最小化到托盘（推荐）", "Minimize to tray (recommended)"), Lang.T("直接退出", "Exit directly") };
+            _cmbCloseAction.SelectedIndex = caIdx;
             if (_tray != null) _tray.Menu = BuildTrayMenu();
             RefreshUi();
         };
@@ -298,7 +316,7 @@ public partial class MainWindow : Window
             RefreshUi();
         };
 
-        // 关窗（X）→ 隐藏到托盘后台常驻（挂载不中断、内存立即修剪）；
+        // 关窗（✕）：按设置走——tray=最小化到托盘（首次弹提示），exit=直接退出；
         // 托盘菜单“退出”→ 等后台剩余上传完成后真正退出（等待中再点一次 = 强制退出）
         Closing += (_, e) =>
         {
@@ -306,9 +324,9 @@ public partial class MainWindow : Window
             if (!_exiting)
             {
                 e.Cancel = true;
-                Hide();
-                TrimMemory();
-                AppendLog("已最小化到托盘后台常驻（单击托盘图标恢复；右键菜单可退出）");
+                if (_cfg.CloseAction == "exit") { _exiting = true; Close(); return; }
+                if (_cfg.CloseHintShown) { HideToTray(); return; }
+                _ = PromptCloseAsync(); // 首次点 ✕：弹提示让用户选（选完记住，之后按设置走）
                 return;
             }
             if (_server == null && _queueP == null && _mounts.Count == 0) { _tray?.Dispose(); return; }
@@ -330,6 +348,64 @@ public partial class MainWindow : Window
                 Dispatcher.UIThread.Post(() => { _forceClose = true; _server = null; _mounts.Clear(); _tray?.Dispose(); Close(); });
             });
         };
+    }
+
+    /// <summary>隐藏到托盘常驻（修剪一次工作集 + 启动托盘期间低频修剪）。</summary>
+    private void HideToTray()
+    {
+        Hide();
+        TrimMemory();
+        _trimTimer?.Start();
+        AppendLog("已最小化到托盘后台常驻（单击托盘图标恢复；右键菜单可退出）");
+    }
+
+    /// <summary>首次点 ✕ 的提示框：最小化到托盘（默认）或直接退出；选择后记住不再弹。</summary>
+    private async Task PromptCloseAsync()
+    {
+        if (_closePrompting) return;
+        _closePrompting = true;
+        try
+        {
+            var tcs = new TaskCompletionSource<bool>();
+            var trayBtn = new Button { Content = Lang.T("最小化到托盘", "Minimize to tray"), Classes = { "primary" } };
+            var exitBtn = new Button { Content = Lang.T("直接退出", "Exit now") };
+            var w = new Window
+            {
+                Title = Lang.T("关闭窗口", "Close window"), Width = 460, Height = 210,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                CanResize = false, ShowInTaskbar = false,
+                Content = new StackPanel
+                {
+                    Margin = new Avalonia.Thickness(16), Spacing = 12,
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = Lang.T(
+                                "程序将最小化到系统托盘继续运行（挂载不中断）。\n图标在任务栏右下角“^”折叠区，单击可恢复窗口。\n以后点 ✕ 直接按此行为执行；可在【设置 → 关闭按钮行为】改为直接退出。",
+                                "The app will keep running in the system tray (mounts stay active).\nClick the tray icon (behind the “^” arrow) to restore.\nThis will be the default ✕ behavior from now on; change it in Settings."),
+                            TextWrapping = TextWrapping.Wrap, FontSize = 13,
+                        },
+                        new StackPanel
+                        {
+                            Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8,
+                            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+                            Children = { trayBtn, exitBtn }
+                        }
+                    }
+                }
+            };
+            trayBtn.Click += (_, _) => { tcs.TrySetResult(true); w.Close(); };
+            exitBtn.Click += (_, _) => { tcs.TrySetResult(false); w.Close(); };
+            w.Closed += (_, _) => tcs.TrySetResult(true);
+            await w.ShowDialog(this);
+            var toTray = await tcs.Task;
+            try { ConfigStore.SaveCloseHintShown(Paths.ConfigFile, true); } catch { }
+            ReloadConfig();
+            if (toTray) HideToTray();
+            else { _exiting = true; Close(); }
+        }
+        finally { _closePrompting = false; }
     }
 
     private static double ParseSpeed(string? text)
@@ -480,10 +556,17 @@ public partial class MainWindow : Window
     [DllImport("kernel32.dll")]
     private static extern IntPtr GetCurrentProcess();
 
-    /// <summary>修剪进程工作集（把不活跃的物理内存页换出到页面文件，立即见效）。</summary>
+    /// <summary>修剪进程工作集：先强制 GC 压缩托管堆，再把不活跃内存页换出（双管齐下）。</summary>
     private static void TrimMemory()
     {
-        try { SetProcessWorkingSetSize(GetCurrentProcess(), (IntPtr)(-1), (IntPtr)(-1)); } catch { }
+        try
+        {
+            GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+            GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            SetProcessWorkingSetSize(GetCurrentProcess(), (IntPtr)(-1), (IntPtr)(-1));
+        }
+        catch { }
     }
 
     /// <summary>程序化生成托盘图标（32×32：蓝底白色磁盘），不依赖外部文件。</summary>
@@ -534,11 +617,28 @@ public partial class MainWindow : Window
             Menu = BuildTrayMenu(),
             IsVisible = true,
         };
+        // 关键：必须注册到 Application 的 TrayIcon.Icons，平台层才会真正创建托盘图标
+        // （直接 new TrayIcon 不挂 Icons，Windows 上不会显示——之前图标“消失”的原因）
+        TrayIcon.SetIcons(Avalonia.Application.Current!, new TrayIcons { _tray });
         _tray.Clicked += (_, _) => ShowMain();
-        // 空闲定期修剪工作集：后台常驻时把物理内存占用压到最低
-        _trimTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
-        _trimTimer.Tick += (_, _) => TrimMemory();
-        _trimTimer.Start();
+        // 启动峰值清理：初始化完成 30 秒后修剪一次（JIT 代码/临时对象占的启动峰值）
+        var once = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        once.Tick += (_, _) => { once.Stop(); TrimMemory(); };
+        once.Start();
+        // 工作集修剪：只在窗口隐藏（托盘常驻）时低频执行——
+        // 窗口可见/正在读写时修剪会把热内存页换出，反而造成卡顿。
+        _trimTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(10) };
+        _trimTimer.Tick += (_, _) => { if (!IsVisible) TrimMemory(); };
+        // 二次启动信号：另一个实例启动时唤醒本实例显示主窗口
+        _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, "WpsMount-ShowMain");
+        _ = Task.Run(() =>
+        {
+            while (true)
+            {
+                try { _showSignal.WaitOne(); } catch { return; }
+                Dispatcher.UIThread.Post(ShowMain);
+            }
+        });
     }
 
     /// <summary>从托盘恢复主窗口。</summary>
@@ -547,6 +647,7 @@ public partial class MainWindow : Window
         Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
+        _trimTimer?.Stop(); // 可见期间不修剪
     }
 
     private void StartServer()

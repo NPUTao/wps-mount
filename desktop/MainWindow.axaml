@@ -130,6 +130,16 @@
             <Border Classes="card">
               <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Spacing="4">
+                  <TextBlock Classes="card-title" Text="{DynamicResource s.close.title}"/>
+                  <TextBlock Classes="card-hint" Text="{DynamicResource s.close.hint}"/>
+                </StackPanel>
+                <ComboBox x:Name="cmbCloseAction" Grid.Column="1" Width="180" VerticalAlignment="Center"/>
+              </Grid>
+            </Border>
+
+            <Border Classes="card">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="4">
                   <TextBlock Classes="card-title" Text="{DynamicResource s.pass.title}"/>
                   <TextBlock Classes="card-hint" Text="{DynamicResource s.pass.hint}"/>
                 </StackPanel>

@@ -600,11 +600,18 @@ internal sealed class WpsFileSystem : FileSystemBase
                 var size = node.Size;
                 if (Offset >= (ulong)size) { PBytesTransferred = 0; return STATUS_END_OF_FILE; }
 
-                // 缓冲未命中：从 Offset 起整块预读（大文件 16MB、小文件整读）
+                // 缓冲未命中：从 Offset 起整块预读（自适应大小）
                 if (node.Buf == null || node.BufFileId != node.FileId ||
                     Offset < (ulong)node.BufStart || Offset >= (ulong)(node.BufStart + node.BufLen))
                 {
-                    var take = (int)Math.Min(size - (long)Offset, 16L << 20);
+                    // 预读自适应：Explorer 打开盘符会自动读视频头/尾几十 KB 提取缩略图与时长——
+                    // 小请求只拉小预读（512KB），播放器/复制的大请求才拉 16MB；
+                    // 顺序前进（接上次缓冲末尾）时预读升级，兼顾流式播放的吞吐。
+                    var seq = node.Buf != null && node.BufFileId == node.FileId &&
+                              Offset == (ulong)(node.BufStart + node.BufLen);
+                    var want = Length <= 256 * 1024 ? 512L * 1024 : 16L << 20;
+                    if (seq) want = Math.Min(want * 4, 16L << 20);
+                    var take = (int)Math.Min(size - (long)Offset, want);
                     var buf = new byte[take];
                     var filled = 0;
                     // 下载状态可见化：≥1MB 的文件才记录（缩略图等小读取不刷屏）
