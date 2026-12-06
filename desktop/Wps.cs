@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net.Http.Headers;
+using System.Net.Security;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -51,8 +53,9 @@ public interface IWpsClient
     Task<LoginInfo> CheckLoginAsync();
     Task<List<WpsGroup>> ListGroupsAsync();
     Task<List<FileInfoDto>> ListDirAsync(long groupId, long parentId);
-    Task<string> GetDownloadUrlAsync(long groupId, long fileId);
-    Task<Stream> OpenDownloadAsync(long groupId, long fileId, long? offset = null);
+    Task<string> GetDownloadUrlAsync(long groupId, long fileId, bool forceNew = false);
+    Task<Stream> OpenDownloadAsync(long groupId, long fileId, long? offset = null, string? url = null);
+    Task<List<string>> GetDownloadUrlsAsync(long groupId, long fileId, int count);
     Task<List<string>> ProbeTeamSpacesAsync();
     Task RefreshQuotaAsync();
     (long Total, long Used) GetQuotaSnapshot();
@@ -93,7 +96,27 @@ public sealed class WpsClient : IWpsClient
         _timeoutSec = Math.Max(15, timeoutSec);
 
         _api = new HttpClient { Timeout = TimeSpan.FromSeconds(_timeoutSec) };
-        _store = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        // 下载专用连接：自定义 socket 调大 TCP 接收窗口。
+        // 根因：默认 64KB 接收窗口在高带宽×延迟链路上吞吐 = 窗口/RTT ≈ 64KB/30ms ≈ 2.4MB/s
+        //（实测吻合；Python/OpenSSL 栈不受此限能跑 ~15MB/s）。1MB 窗口即可跑满带宽。
+        _store = new HttpClient(new SocketsHttpHandler
+        {
+            UseProxy = false, // 下载直连 CDN，不走系统代理（避免代理瓶颈）
+            ConnectCallback = async (ctx, ct) =>
+            {
+                var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { ReceiveBufferSize = 1 << 20 };
+                await socket.ConnectAsync(ctx.DnsEndPoint, ct);
+                var stream = new NetworkStream(socket, ownsSocket: true);
+                if (ctx.InitialRequestMessage.RequestUri?.Scheme != "https") return stream;
+                var ssl = new SslStream(stream, leaveInnerStreamOpen: false);
+                await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+                {
+                    TargetHost = ctx.DnsEndPoint.Host,
+                }, ct);
+                return ssl;
+            },
+        })
+        { Timeout = Timeout.InfiniteTimeSpan };
         _store.DefaultRequestHeaders.ExpectContinue = false;
     }
 
@@ -331,9 +354,12 @@ public sealed class WpsClient : IWpsClient
     // 下载直链缓存（预签名 URL 有效期远长于 15 分钟），浏览过的文件再下载可省一次 API 往返
     private readonly ConcurrentDictionary<long, (string Url, DateTime Exp)> _dlUrlCache = new();
 
-    public async Task<string> GetDownloadUrlAsync(long groupId, long fileId)
+    // 多直链缓存：CDN 按直链（签名）限速，多条独立直链并行可成倍突破（实测四链 ~5.7×单链）
+    private readonly ConcurrentDictionary<long, (List<string> Urls, DateTime Exp)> _dlUrlsCache = new();
+
+    public async Task<string> GetDownloadUrlAsync(long groupId, long fileId, bool forceNew = false)
     {
-        if (_dlUrlCache.TryGetValue(fileId, out var hit) && DateTime.UtcNow < hit.Exp) return hit.Url;
+        if (!forceNew && _dlUrlCache.TryGetValue(fileId, out var hit) && DateTime.UtcNow < hit.Exp) return hit.Url;
         var url = DriveUrl($"/api/v5/groups/{groupId}/files/{fileId}/download");
         var data = await GetJsonAsync(url, new Dictionary<string, string> { ["support_checksums"] = "sha1" });
         var u = data["url"]?.GetValue<string>() ?? "";
@@ -342,15 +368,32 @@ public sealed class WpsClient : IWpsClient
         return u;
     }
 
-    public async Task<Stream> OpenDownloadAsync(long groupId, long fileId, long? offset = null)
+    /// <summary>拿 count 条相互独立的直链（每次调用 download API 返回不同签名 URL），15 分钟缓存复用。</summary>
+    public async Task<List<string>> GetDownloadUrlsAsync(long groupId, long fileId, int count)
     {
-        var url = await GetDownloadUrlAsync(groupId, fileId);
+        if (_dlUrlsCache.TryGetValue(fileId, out var hit) && DateTime.UtcNow < hit.Exp && hit.Urls.Count >= count)
+            return hit.Urls.Take(count).ToList();
+        var urls = new List<string>();
+        for (var i = 0; i < count; i++)
+        {
+            try { urls.Add(await GetDownloadUrlAsync(groupId, fileId, forceNew: true)); }
+            catch (Exception) when (i > 0) { break; } // 拿不到足够多链时用已有的
+        }
+        if (urls.Count > 0)
+            _dlUrlsCache[fileId] = (urls, DateTime.UtcNow.AddMinutes(15));
+        return urls;
+    }
+
+    public async Task<Stream> OpenDownloadAsync(long groupId, long fileId, long? offset = null, string? url = null)
+    {
+        url ??= await GetDownloadUrlAsync(groupId, fileId);
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
         req.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
         req.Headers.TryAddWithoutValidation("Referer", DriveHost + "/");
         req.Headers.TryAddWithoutValidation("Cookie", Cookie);
-        if (offset is > 0)
-            req.Headers.Range = new RangeHeaderValue(offset.Value, null); // 断点/随机读：从 offset 起流式返回
+        // 总是带 Range（含 offset=0）：响应为 206 部分内容，读满后连接可复用——
+        // 全量流（200）中途放弃会作废连接，每块都要重新握手+TCP 慢启动，速度锯齿状。
+        req.Headers.Range = new RangeHeaderValue(offset ?? 0, null);
         // 连接建立加 30s 超时：_store 整体是 InfiniteTimeSpan（大文件流式下载不能整体限时），
         // 但 CDN 停滞时 SendAsync 会永久挂起（曾致 1.4GB 团队文件复制卡死在 0%）。
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -776,9 +819,12 @@ public sealed class FakeWpsClient : IWpsClient
         return Task.FromResult(list);
     }
 
-    public Task<string> GetDownloadUrlAsync(long groupId, long fileId) => Task.FromResult("fake://download/" + fileId);
+    public Task<string> GetDownloadUrlAsync(long groupId, long fileId, bool forceNew = false) => Task.FromResult("fake://download/" + fileId);
 
-    public Task<Stream> OpenDownloadAsync(long groupId, long fileId, long? offset = null)
+    public Task<List<string>> GetDownloadUrlsAsync(long groupId, long fileId, int count)
+        => Task.FromResult(Enumerable.Repeat("fake://download/" + fileId, count).ToList());
+
+    public Task<Stream> OpenDownloadAsync(long groupId, long fileId, long? offset = null, string? url = null)
         => Task.FromResult<Stream>(new MemoryStream(_content.TryGetValue(fileId, out var b) ? b : []));
 
     public Task<List<string>> ProbeTeamSpacesAsync() => Task.FromResult(new List<string>

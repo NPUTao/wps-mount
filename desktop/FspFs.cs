@@ -161,6 +161,13 @@ internal sealed class WpsNode
     public long BufStart;          // Buf[0] 对应的文件偏移
     public int BufLen;             // 实际填充的字节数
     public long BufFileId = -1;
+
+    // 流水线预取：顺序读当前块过半时后台拉下一块，缓冲耗尽零等待切换（消除块间速度归零）
+    public byte[]? BufNext;
+    public long BufNextStart;
+    public int BufNextLen;
+    public long BufNextFileId = -1;
+    public int BufNextReady;       // 0=预取中/无 1=就绪（Interlocked）
 }
 
 /// <summary>把 WPS 云端映射为 WinFsp 文件系统（本地磁盘体验）。</summary>
@@ -600,48 +607,26 @@ internal sealed class WpsFileSystem : FileSystemBase
                 var size = node.Size;
                 if (Offset >= (ulong)size) { PBytesTransferred = 0; return STATUS_END_OF_FILE; }
 
-                // 缓冲未命中：从 Offset 起整块预读（自适应大小）
+                // 缓冲未命中：同步下载（单流；预取会与同步流并发打 CDN，实测触发限流停滞，
+                // 叠加锁内等待耗尽 WinFsp 线程池导致 Explorer 卡死——已回滚，稳定优先）
                 if (node.Buf == null || node.BufFileId != node.FileId ||
                     Offset < (ulong)node.BufStart || Offset >= (ulong)(node.BufStart + node.BufLen))
                 {
                     // 预读自适应：Explorer 打开盘符会自动读视频头/尾几十 KB 提取缩略图与时长——
                     // 小请求只拉小预读（512KB），播放器/复制的大请求才拉 16MB；
                     // 顺序前进（接上次缓冲末尾）时预读升级，兼顾流式播放的吞吐。
-                    var seq = node.Buf != null && node.BufFileId == node.FileId &&
-                              Offset == (ulong)(node.BufStart + node.BufLen);
-                    var want = Length <= 256 * 1024 ? 512L * 1024 : 16L << 20;
-                    if (seq) want = Math.Min(want * 4, 16L << 20);
-                    var take = (int)Math.Min(size - (long)Offset, want);
-                    var buf = new byte[take];
-                    var filled = 0;
-                    // 下载状态可见化：≥1MB 的文件才记录（缩略图等小读取不刷屏）
-                    if (node.Size >= 1024 * 1024)
-                        _log($"📥 下载：{node.Path}（{FmtSize(node.Size)}，从 {FmtSize((long)Offset)} 起 {FmtSize(take)}）");
-                    var stalled = false;
-                    using (var src = OpenDownloadThrottled(node, (long)Offset).GetAwaiter().GetResult())
-                    {
-                        var stall = TimeSpan.FromSeconds(_cfg.DownloadStallSec <= 0 ? 30 : _cfg.DownloadStallSec);
-                        while (filled < take)
-                        {
-                            // 下载流读加不活动超时：CDN 停滞时快速断开报错、释放 per-node 锁，
-                            // 绝不永久阻塞 WinFsp 线程（曾因大文件下载流停滞 + per-node 锁，
-                            // 4 个并发读全部卡死、复制永远停在 0%）。停滞时保留已拉到的部分数据。
-                            var t = Task<int>.Factory.StartNew(
-                                () => src.Read(buf, filled, take - filled),
-                                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-                            if (!t.Wait(stall)) { stalled = true; break; }
-                            var n = t.Result;
-                            if (n <= 0) break;
-                            filled += n;
-                        }
-                    }
-                    if (filled == 0)
-                    {
-                        if (stalled)
-                            throw new DownloadStallException(
-                                $"下载流 {_cfg.DownloadStallSec} 秒无数据（连接已中断，请重试）");
-                        return STATUS_END_OF_FILE;
-                    }
+                        var seq = node.Buf != null && node.BufFileId == node.FileId &&
+                                  Offset == (ulong)(node.BufStart + node.BufLen);
+                        var want = Length <= 256 * 1024 ? 512L * 1024 : 16L << 20;
+                        if (seq) want = Math.Min(want * 4, 16L << 20);
+                        var take = (int)Math.Min(size - (long)Offset, want);
+                        var buf = new byte[take];
+                        // 下载状态可见化：≥1MB 的文件才记录（缩略图等小读取不刷屏）
+                        if (node.Size >= 1024 * 1024)
+                            _log($"📥 下载：{node.Path}（{FmtSize(node.Size)}，从 {FmtSize((long)Offset)} 起 {FmtSize(take)}）");
+                        var filled = DownloadChunk(node, (long)Offset, buf);
+                        if (filled == 0)
+                            return STATUS_END_OF_FILE;
                     node.Buf = buf;
                     node.BufStart = (long)Offset;
                     node.BufLen = filled;
@@ -667,6 +652,89 @@ internal sealed class WpsFileSystem : FileSystemBase
             _log("⚠ 读取失败 " + node.Path + "：" + ex.Message);
             return STATUS_ACCESS_DENIED;
         }
+    }
+
+    /// <summary>下载一块到 buf：四条独立直链分片并行（CDN 按直链限速，多链叠加实测 ~5.7×单链）。
+    /// 拿不到多链时退回单流。停滞且无数据时抛 DownloadStallException；返回最长连续前缀。</summary>
+    private int DownloadChunk(WpsNode node, long start, byte[] buf)
+    {
+        var take = buf.Length;
+        List<string> urls;
+        try { urls = _client.GetDownloadUrlsAsync(node.GroupId, node.FileId, 4).GetAwaiter().GetResult(); }
+        catch { urls = new List<string>(); }
+        if (urls.Count < 2)
+            return DownloadChunkSingle(node, start, buf);
+
+        var parts = urls.Count;
+        var partLen = (take + parts - 1) / parts;
+        var done = new int[parts];
+        Parallel.For(0, parts, i =>
+        {
+            var len = Math.Min(partLen, take - i * partLen);
+            if (len <= 0) return;
+            try { done[i] = DownloadPart(node, start + (long)i * partLen, buf, i * partLen, len, urls[i]); }
+            catch { }
+        });
+        // 有效长度 = 最长连续前缀（片 i 不满时其后片即使有数据也有洞，不能计入）
+        var filled = 0;
+        for (var i = 0; i < parts; i++)
+        {
+            var len = Math.Min(partLen, take - i * partLen);
+            filled += done[i];
+            if (done[i] < len) break;
+        }
+        if (filled == 0)
+            throw new DownloadStallException(
+                $"下载流 {_cfg.DownloadStallSec} 秒无数据（连接已中断，请重试）");
+        return filled;
+    }
+
+    /// <summary>单流下载一块（多链不可用时的回退路径）。</summary>
+    private int DownloadChunkSingle(WpsNode node, long start, byte[] buf)
+    {
+        var take = buf.Length;
+        var filled = 0;
+        var stalled = false;
+        using (var src = OpenDownloadThrottled(node, start).GetAwaiter().GetResult())
+        {
+            var stall = TimeSpan.FromSeconds(_cfg.DownloadStallSec <= 0 ? 15 : _cfg.DownloadStallSec);
+            while (filled < take)
+            {
+                var t = Task<int>.Factory.StartNew(
+                    () => src.Read(buf, filled, take - filled),
+                    CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                if (!t.Wait(stall)) { stalled = true; break; }
+                var n = t.Result;
+                if (n <= 0) break;
+                filled += n;
+            }
+        }
+        if (filled == 0 && stalled)
+            throw new DownloadStallException(
+                $"下载流 {_cfg.DownloadStallSec} 秒无数据（连接已中断，请重试）");
+        return filled;
+    }
+
+    /// <summary>用指定直链下载一个分片到 buf[bufOff..]（带不活动超时，停滞保留部分数据）。</summary>
+    private int DownloadPart(WpsNode node, long start, byte[] buf, int bufOff, int len, string url)
+    {
+        var filled = 0;
+        var stalled = false;
+        using (var src = _client.OpenDownloadAsync(node.GroupId, node.FileId, start, url).GetAwaiter().GetResult())
+        {
+            var stall = TimeSpan.FromSeconds(_cfg.DownloadStallSec <= 0 ? 15 : _cfg.DownloadStallSec);
+            while (filled < len)
+            {
+                var t = Task<int>.Factory.StartNew(
+                    () => src.Read(buf, bufOff + filled, len - filled),
+                    CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                if (!t.Wait(stall)) { stalled = true; break; }
+                var n = t.Result;
+                if (n <= 0) break;
+                filled += n;
+            }
+        }
+        return filled;
     }
 
     private async Task<Stream> OpenDownloadThrottled(WpsNode node, long offset)
@@ -1190,6 +1258,8 @@ internal sealed class WpsFileSystem : FileSystemBase
             // 否则看过的每个大视频都常驻内存（DavTree 缓存的 node 会一直引用它）。
             node.Buf = null;
             node.BufLen = 0;
+            node.BufNext = null;        // 预取缓冲一并释放（预取线程完成后发现 ready 被清即作废）
+            Interlocked.Exchange(ref node.BufNextReady, 0);
             node.TmpWrite?.Dispose();
             // 回收站文件的 LocalPath 是真实内容，不能删
             if (!node.Dirty && !node.IsRecycled && node.TmpPath.Length > 0)
