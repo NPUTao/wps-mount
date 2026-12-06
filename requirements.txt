@@ -1,0 +1,4 @@
+wsgidav>=4.3,<5
+cheroot>=9.0
+requests>=2.31
+websocket-client>=1.6

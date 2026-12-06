@@ -1,0 +1,74 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Window / sidebar -->
+  <x:String x:Key="s.app.title">WPS Cloud Drive Mount</x:String>
+  <x:String x:Key="s.nav.home">🏠  Home</x:String>
+  <x:String x:Key="s.nav.mounts">🗂  Mounts</x:String>
+  <x:String x:Key="s.nav.settings">⚙  Settings</x:String>
+  <x:String x:Key="s.nav.log">📜  Log</x:String>
+
+  <!-- Home -->
+  <x:String x:Key="s.home.title">WPS Cloud Drive Mount</x:String>
+  <x:String x:Key="s.home.subtitle">Turn your WPS cloud drive into a local disk · on-demand, zero local space</x:String>
+  <x:String x:Key="s.banner.notlogin">⚠ Not logged in: click [Login / Re-login] below and finish login in the browser.</x:String>
+  <x:String x:Key="s.home.login">🔑 Login / Re-login</x:String>
+  <x:String x:Key="s.home.start">▶ Start service</x:String>
+  <x:String x:Key="s.home.stop">■ Stop service</x:String>
+  <x:String x:Key="s.home.mount">💻 Mount all</x:String>
+  <x:String x:Key="s.home.unmount">🔌 Unmount all</x:String>
+  <x:String x:Key="s.home.order">Order: Login → Start service → Mount (mounting needs admin rights, a UAC prompt will appear).</x:String>
+
+  <!-- Mounts page -->
+  <x:String x:Key="s.mounts.title">Mount Management</x:String>
+  <x:String x:Key="s.mounts.hint">Pick a cloud folder on the left (click ▶ to expand) → [➕ Mount this folder] adds it to the list → Save, then unmount &amp; remount to apply. Each row = label (becomes the volume label) + drive letter; the root folder comes from the tree, no manual input.</x:String>
+  <x:String x:Key="s.mounts.refresh">🔄 Refresh</x:String>
+  <x:String x:Key="s.mounts.new">📁 New folder</x:String>
+  <x:String x:Key="s.mounts.sel">(no folder selected)</x:String>
+  <x:String x:Key="s.mounts.mount">➕ Mount this folder</x:String>
+  <x:String x:Key="s.mounts.save">💾 Save mount list</x:String>
+
+  <!-- Settings page -->
+  <x:String x:Key="s.settings.title">Settings</x:String>
+  <x:String x:Key="s.lang.title">Language</x:String>
+  <x:String x:Key="s.lang.hint">UI language, applies instantly</x:String>
+  <x:String x:Key="s.pass.title">Mount password</x:String>
+  <x:String x:Key="s.pass.hint">Used by Windows / RaiDrive when logging into this service (NOT your WPS password)</x:String>
+  <x:String x:Key="s.pass.btn">Set password</x:String>
+  <x:String x:Key="s.fsmode.title">Mount mode</x:String>
+  <x:String x:Key="s.fsmode.hint">Auto (recommended): mounts as a local disk when the WinFsp driver is present, otherwise as a network drive. Local-disk mode needs a one-time WinFsp install (msi from winfsp.dev); looks and behaves like C:.</x:String>
+  <x:String x:Key="s.behavior.title">Anti-hang &amp; cache</x:String>
+  <x:String x:Key="s.behavior.hint">Download stall timeout: abort with an error after this many seconds without data (anti-hang, default 30). Delete timeout: upper bound for recursive deletes (default 300). Dir cache: list cache seconds — smaller = fresher, more API calls (default 20). Restart to apply.</x:String>
+  <x:String x:Key="s.behavior.stall">Stall timeout (s)</x:String>
+  <x:String x:Key="s.behavior.del">Delete timeout (s)</x:String>
+  <x:String x:Key="s.behavior.cache">Dir cache (s)</x:String>
+  <x:String x:Key="s.behavior.save">Save</x:String>
+  <x:String x:Key="s.cache.title">Cache management</x:String>
+  <x:String x:Key="s.cache.hint">Large files (videos) stream in memory only — nothing is written to disk unless you really copy it locally. Only two on-disk caches exist: upload staging (deleted automatically after upload) and the recycle bin (Explorer deletions).</x:String>
+  <x:String x:Key="s.cache.dir">Cache dir</x:String>
+  <x:String x:Key="s.cache.dir.ph">empty = system temp</x:String>
+  <x:String x:Key="s.cache.save">Save</x:String>
+  <x:String x:Key="s.cache.clean">🧹 Clean upload staging</x:String>
+  <x:String x:Key="s.cache.tmp">Upload staging</x:String>
+  <x:String x:Key="s.cache.rec">Recycle bin</x:String>
+  <x:String x:Key="s.speed.title">Speed limits (rarely needed)</x:String>
+  <x:String x:Key="s.speed.hint">0 = unlimited (recommended). Lower it only if transfers make your calls/meetings lag, e.g. upload = 2 means at most 2 MB/s.</x:String>
+  <x:String x:Key="s.speed.up">Upload MB/s</x:String>
+  <x:String x:Key="s.speed.down">Download MB/s</x:String>
+  <x:String x:Key="s.speed.save">Save limits</x:String>
+  <x:String x:Key="s.auto.title">Auto-start service after login</x:String>
+  <x:String x:Key="s.auto.hint">No need to click start manually after login</x:String>
+  <x:String x:Key="s.autostart.title">Start with Windows</x:String>
+  <x:String x:Key="s.autostart.hint">Run automatically at boot and minimize to tray</x:String>
+  <x:String x:Key="s.deps.title">Open-source components &amp; updates</x:String>
+  <x:String x:Key="s.deps.hint">Built on the open-source components below (see licenses). [Check updates] queries NuGet and probes the reverse-engineered API endpoints used by this project; [🚀 Upgrade all] upgrades every component → rebuild → deploy → restart, all in one click.</x:String>
+  <x:String x:Key="s.deps.check">Check updates</x:String>
+  <x:String x:Key="s.deps.upgrade">🚀 Upgrade all</x:String>
+  <x:String x:Key="s.tools.folder">Open config folder</x:String>
+  <x:String x:Key="s.tools.check">Self-check (is login valid?)</x:String>
+  <x:String x:Key="s.tools.probe">Team API diagnose</x:String>
+  <x:String x:Key="s.tools.wiki">Wiki probe (auto)</x:String>
+  <x:String x:Key="s.exit.btn">Exit</x:String>
+
+  <!-- Log page -->
+  <x:String x:Key="s.log.title">Log</x:String>
+</ResourceDictionary>

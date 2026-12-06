@@ -1,0 +1,16 @@
+# 本机敏感/生成文件
+config.toml
+*.log
+.venv/
+__pycache__/
+*.pyc
+
+# 构建产物
+desktop/bin/
+desktop/obj/
+desktop/dist-net/
+dist/
+build/
+*.spec.bak
+*.bak
+*.user

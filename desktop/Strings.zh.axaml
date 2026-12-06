@@ -1,0 +1,74 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- 窗口/侧栏 -->
+  <x:String x:Key="s.app.title">WPS 网盘挂载</x:String>
+  <x:String x:Key="s.nav.home">🏠  主页</x:String>
+  <x:String x:Key="s.nav.mounts">🗂  挂载管理</x:String>
+  <x:String x:Key="s.nav.settings">⚙  设置</x:String>
+  <x:String x:Key="s.nav.log">📜  日志</x:String>
+
+  <!-- 主页 -->
+  <x:String x:Key="s.home.title">WPS 网盘挂载</x:String>
+  <x:String x:Key="s.home.subtitle">把 WPS 云盘变成你的本地磁盘 · 按需读写不占空间</x:String>
+  <x:String x:Key="s.banner.notlogin">⚠ 尚未登录：请先点击下方【登录 / 重新登录】，在弹出的浏览器里完成登录。</x:String>
+  <x:String x:Key="s.home.login">🔑 登录 / 重新登录</x:String>
+  <x:String x:Key="s.home.start">▶ 启动服务</x:String>
+  <x:String x:Key="s.home.stop">■ 停止服务</x:String>
+  <x:String x:Key="s.home.mount">💻 一键挂载</x:String>
+  <x:String x:Key="s.home.unmount">🔌 断开全部盘</x:String>
+  <x:String x:Key="s.home.order">操作顺序：登录 → 启动服务 → 一键挂载（挂载需管理员权限，会自动弹 UAC）。</x:String>
+
+  <!-- 挂载管理页 -->
+  <x:String x:Key="s.mounts.title">挂载管理</x:String>
+  <x:String x:Key="s.mounts.hint">左侧点选云端目录（点 ▶ 逐级展开）→ 中间【➕ 挂载此目录】加入右侧清单 → 保存后断开重挂生效。右侧每行 = 名称（挂载后即盘的卷标）+ 盘符；根目录由左侧所选目录决定，无需手填。</x:String>
+  <x:String x:Key="s.mounts.refresh">🔄 刷新</x:String>
+  <x:String x:Key="s.mounts.new">📁 新建文件夹</x:String>
+  <x:String x:Key="s.mounts.sel">（未选中目录）</x:String>
+  <x:String x:Key="s.mounts.mount">➕ 挂载此目录</x:String>
+  <x:String x:Key="s.mounts.save">💾 保存挂载清单</x:String>
+
+  <!-- 设置页 -->
+  <x:String x:Key="s.settings.title">设置</x:String>
+  <x:String x:Key="s.lang.title">语言</x:String>
+  <x:String x:Key="s.lang.hint">界面语言，立即生效</x:String>
+  <x:String x:Key="s.pass.title">挂载密码</x:String>
+  <x:String x:Key="s.pass.hint">系统映射 / RaiDrive 登录本服务时使用（不是 WPS 密码）</x:String>
+  <x:String x:Key="s.pass.btn">设置密码</x:String>
+  <x:String x:Key="s.fsmode.title">挂载模式</x:String>
+  <x:String x:Key="s.fsmode.hint">自动（推荐）：检测到 WinFsp 驱动则以「本地磁盘」体验挂载，否则用网络盘模式。本地磁盘模式需安装一次 WinFsp 驱动（winfsp.dev 下载 msi），图标和操作和 C: 盘一样。</x:String>
+  <x:String x:Key="s.behavior.title">防卡死与缓存</x:String>
+  <x:String x:Key="s.behavior.hint">下载停滞超时：CDN 超过该秒数无数据即断开报错（防复制卡死，默认 30）。后台删除超时：大目录递归删除的时间上限（默认 300）。目录缓存：列表缓存秒数，越小刷新越及时、云端 API 调用越多（默认 20）。改完需重启应用生效。</x:String>
+  <x:String x:Key="s.behavior.stall">下载停滞超时(秒)</x:String>
+  <x:String x:Key="s.behavior.del">删除超时(秒)</x:String>
+  <x:String x:Key="s.behavior.cache">目录缓存(秒)</x:String>
+  <x:String x:Key="s.behavior.save">保存</x:String>
+  <x:String x:Key="s.cache.title">缓存管理</x:String>
+  <x:String x:Key="s.cache.hint">视频等大文件是流式播放（仅内存缓冲，不写入磁盘）；只有真正复制到本地磁盘才落盘。磁盘上只有两类缓存：上传暂存（复制进网盘时的中转文件，上传完成自动删除）与回收站（Explorer 删除的中转存档）。</x:String>
+  <x:String x:Key="s.cache.dir">存放目录</x:String>
+  <x:String x:Key="s.cache.dir.ph">留空 = 系统临时目录</x:String>
+  <x:String x:Key="s.cache.save">保存</x:String>
+  <x:String x:Key="s.cache.clean">🧹 立即清理上传暂存</x:String>
+  <x:String x:Key="s.cache.tmp">上传暂存</x:String>
+  <x:String x:Key="s.cache.rec">回收站</x:String>
+  <x:String x:Key="s.speed.title">传输限速（一般不用改）</x:String>
+  <x:String x:Key="s.speed.hint">0 = 不限速，跑满带宽（推荐）。仅当一边传文件、一边上网或开会卡顿时才调小，例如上行填 2 表示最多用 2 MB/s 上传。</x:String>
+  <x:String x:Key="s.speed.up">上行 MB/s</x:String>
+  <x:String x:Key="s.speed.down">下行 MB/s</x:String>
+  <x:String x:Key="s.speed.save">保存限速</x:String>
+  <x:String x:Key="s.auto.title">登录后自动启动服务</x:String>
+  <x:String x:Key="s.auto.hint">登录成功后无需再手动点启动</x:String>
+  <x:String x:Key="s.autostart.title">开机自启</x:String>
+  <x:String x:Key="s.autostart.hint">开机后自动运行并最小化到托盘</x:String>
+  <x:String x:Key="s.deps.title">开源组件 &amp; 更新通道</x:String>
+  <x:String x:Key="s.deps.hint">本程序基于以下开源组件构建（见下方许可证）。【检查更新】查询 NuGet 官方源最新版本并探活本项目使用的逆向接口；【🚀 一键升级全部】自动升级所有组件 → 重新编译 → 部署并重启，无需分件处理。</x:String>
+  <x:String x:Key="s.deps.check">检查更新</x:String>
+  <x:String x:Key="s.deps.upgrade">🚀 一键升级全部</x:String>
+  <x:String x:Key="s.tools.folder">打开配置文件夹</x:String>
+  <x:String x:Key="s.tools.check">自检（检查登录是否有效）</x:String>
+  <x:String x:Key="s.tools.probe">团队文档接口诊断</x:String>
+  <x:String x:Key="s.tools.wiki">知识库抓包（自动）</x:String>
+  <x:String x:Key="s.exit.btn">退出程序</x:String>
+
+  <!-- 日志页 -->
+  <x:String x:Key="s.log.title">运行日志</x:String>
+</ResourceDictionary>

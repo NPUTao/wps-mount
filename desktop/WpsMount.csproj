@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>WpsMount</AssemblyName>
+    <RootNamespace>WpsMount</RootNamespace>
+    <!-- Avalonia 编译需要 -->
+    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
+    <Using Include="System.Linq" />
+    <Using Include="System.Collections.Generic" />
+    <Using Include="System.Threading.Tasks" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Watt-Toolkit 同款 UI 框架：Avalonia + Fluent 主题 -->
+    <PackageReference Include="Avalonia" Version="*" />
+    <PackageReference Include="Avalonia.Desktop" Version="*" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="*" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="*" />
+    <!-- WinFsp .NET 绑定：本地磁盘模式（需安装 WinFsp 驱动，未装则自动回退 WebDAV）
+         注意：winfsp-msil.dll 是 C++/CLI(IJW) 程序集，.NET 单文件发布不支持——
+         因此 build.ps1 使用整目录发布（非 bundle），winfsp-msil.dll 随目录分发 -->
+    <PackageReference Include="winfsp.net" Version="*" />
+  </ItemGroup>
+
+</Project>
