@@ -5,6 +5,23 @@ config.toml
 __pycache__/
 *.pyc
 
+# 早期 Python 参考版（仅本机保留，不入库；只发布桌面端源码）
+/app.py
+/login_wizard.py
+/config_template.py
+/wps_client.py
+/wps_provider.py
+/smoke_webdav.py
+/config.example.toml
+/requirements.txt
+/requirements-build.txt
+/wps-mount.spec
+/setup.ps1
+/run.ps1
+/mount.ps1
+/build.ps1
+/tests/
+
 # 构建产物
 desktop/bin/
 desktop/obj/
@@ -14,3 +31,5 @@ build/
 *.spec.bak
 *.bak
 *.user
+desktop/probe_*.py
+probe_*.py
