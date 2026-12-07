@@ -32,4 +32,5 @@ build/
 *.bak
 *.user
 desktop/probe_*.py
-probe_*.pydesktop/*.zip
+probe_*.py
+desktop/*.zip
