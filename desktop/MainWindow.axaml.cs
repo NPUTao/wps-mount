@@ -771,7 +771,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            await Task.Delay(3000); // 等 UI 与后端就绪
+            await Task.Delay(1000); // 尽早挂载：Explorer 会恢复上次打开的盘标签，挂载越早完成弹“位置不可用”的窗口越小
             if (string.IsNullOrWhiteSpace(_cfg.Cookie)) { AppendLog("开机自启：尚未登录，跳过自动挂载"); return; }
             if (_chkAutoStart.IsChecked == true && _server == null) StartServer();
             if (AnyDriveMounted()) return;
