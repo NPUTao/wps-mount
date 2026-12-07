@@ -32,4 +32,4 @@ build/
 *.bak
 *.user
 desktop/probe_*.py
-probe_*.py
+probe_*.pydesktop/*.zip
