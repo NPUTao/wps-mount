@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "dgSpecHash": "0j4KYtf0KC0=",
+  "success": true,
+  "projectFilePath": "G:\\AgentProjects\\codearts\\wps-mount\\desktop\\installer\\WpsMount.Installer\\WpsMount.Installer.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\白峰涛\\.nuget\\packages\\microsoft.csharp\\4.7.0\\microsoft.csharp.4.7.0.nupkg.sha512",
+    "C:\\Users\\白峰涛\\.nuget\\packages\\microsoft.netframework.referenceassemblies\\1.0.3\\microsoft.netframework.referenceassemblies.1.0.3.nupkg.sha512",
+    "C:\\Users\\白峰涛\\.nuget\\packages\\microsoft.netframework.referenceassemblies.net48\\1.0.3\\microsoft.netframework.referenceassemblies.net48.1.0.3.nupkg.sha512"
+  ],
+  "logs": []
+}

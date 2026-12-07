@@ -1,0 +1,8 @@
+G:\AgentProjects\codearts\wps-mount\desktop\installer\WpsMount.Installer\obj\Release\net48\WpsMount.Installer.csproj.AssemblyReference.cache
+G:\AgentProjects\codearts\wps-mount\desktop\installer\WpsMount.Installer\obj\Release\net48\WpsMount.Installer.GeneratedMSBuildEditorConfig.editorconfig
+G:\AgentProjects\codearts\wps-mount\desktop\installer\WpsMount.Installer\obj\Release\net48\WpsMount.Installer.AssemblyInfoInputs.cache
+G:\AgentProjects\codearts\wps-mount\desktop\installer\WpsMount.Installer\obj\Release\net48\WpsMount.Installer.AssemblyInfo.cs
+G:\AgentProjects\codearts\wps-mount\desktop\installer\WpsMount.Installer\obj\Release\net48\WpsMount.Installer.csproj.CoreCompileInputs.cache
+G:\AgentProjects\codearts\wps-mount\desktop\installer\WpsMount.Installer\bin\Release\net48\WpsMountSetup.exe.config
+G:\AgentProjects\codearts\wps-mount\desktop\installer\WpsMount.Installer\bin\Release\net48\WpsMountSetup.exe
+G:\AgentProjects\codearts\wps-mount\desktop\installer\WpsMount.Installer\obj\Release\net48\WpsMountSetup.exe

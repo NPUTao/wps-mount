@@ -34,3 +34,4 @@ build/
 desktop/probe_*.py
 probe_*.py
 desktop/*.zip
+desktop/*.exe
