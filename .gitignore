@@ -25,6 +25,8 @@ __pycache__/
 # 构建产物
 desktop/bin/
 desktop/obj/
+**/bin/
+**/obj/
 desktop/dist-net/
 dist/
 build/
