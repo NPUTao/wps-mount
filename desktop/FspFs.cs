@@ -654,13 +654,14 @@ internal sealed class WpsFileSystem : FileSystemBase
         }
     }
 
-    /// <summary>下载一块到 buf：四条独立直链分片并行（CDN 按直链限速，多链叠加实测 ~5.7×单链）。
+    /// <summary>下载一块到 buf：八条独立直链分片并行（CDN 按直链限速，多链叠加）。
+    /// 实测：单链 6.9 / 4 链 18.8 / 8 链 21.1 / 16 链触发 CDN 并发限流直接超时——8 链为安全上限。
     /// 拿不到多链时退回单流。停滞且无数据时抛 DownloadStallException；返回最长连续前缀。</summary>
     private int DownloadChunk(WpsNode node, long start, byte[] buf)
     {
         var take = buf.Length;
         List<string> urls;
-        try { urls = _client.GetDownloadUrlsAsync(node.GroupId, node.FileId, 4).GetAwaiter().GetResult(); }
+        try { urls = _client.GetDownloadUrlsAsync(node.GroupId, node.FileId, 8).GetAwaiter().GetResult(); }
         catch { urls = new List<string>(); }
         if (urls.Count < 2)
             return DownloadChunkSingle(node, start, buf);

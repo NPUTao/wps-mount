@@ -503,18 +503,18 @@ public static class Autostart
 
     public static bool IsInstalled => File.Exists(VbsPath);
 
-    private static string ServeCommand
+    private static string AutoStartCommand
     {
         get
         {
             var exe = Environment.ProcessPath ?? Path.Combine(Paths.BaseDir, "WpsMount.exe");
-            return "\"" + exe + "\" serve";
+            return "\"" + exe + "\" autostart";
         }
     }
 
     public static string Install()
     {
-        var cmd = ServeCommand.Replace("\"", "\"\"");
+        var cmd = AutoStartCommand.Replace("\"", "\"\"");
         var vbs =
             "Set sh = CreateObject(\"WScript.Shell\")\r\n" +
             "sh.CurrentDirectory = \"" + Paths.BaseDir + "\"\r\n" +

@@ -22,11 +22,22 @@ internal static class Program
             "cdptest" => RunCdpTest(),
             "fsptest" => RunFspTest(),
             "login" => RunLoginOnly(),
+            "autostart" => RunAutoStart(),
             _ => RunTray(),
         };
     }
 
+    /// <summary>开机自启入口：完整 GUI 模式 + 启动后自动挂载（旧版 serve 模式无 UI 且不挂载盘）。</summary>
+    private static int RunAutoStart()
+    {
+        AutoStartMode = true;
+        return RunTray();
+    }
+
     private static Mutex? _single;
+
+    /// <summary>开机自启标志：autostart 参数启动时置位，MainWindow 启动完成后自动挂载。</summary>
+    internal static bool AutoStartMode;
 
     private static int RunTray()
     {

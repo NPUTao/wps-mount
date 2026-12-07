@@ -91,6 +91,7 @@ public partial class MainWindow : Window
         InitTray();
         AppendLog("WPS 网盘挂载已启动");
         AppendLog("提示：主页点【登录 / 重新登录】，在弹出的浏览器里完成登录。");
+        if (Program.AutoStartMode) _ = AutoMountOnBoot(); // 开机自启：启动完成后自动挂载
         RefreshUi();
         if (string.IsNullOrWhiteSpace(_cfg.Cookie))
         {
@@ -762,6 +763,21 @@ public partial class MainWindow : Window
             }
         }
         return (null, drive);
+    }
+
+    /// <summary>开机自启流程：启动服务（若配置）+ 自动挂载全部盘。</summary>
+    private async Task AutoMountOnBoot()
+    {
+        try
+        {
+            await Task.Delay(3000); // 等 UI 与后端就绪
+            if (string.IsNullOrWhiteSpace(_cfg.Cookie)) { AppendLog("开机自启：尚未登录，跳过自动挂载"); return; }
+            if (_chkAutoStart.IsChecked == true && _server == null) StartServer();
+            if (AnyDriveMounted()) return;
+            AppendLog("开机自启：正在自动挂载……");
+            await RunMountAsync();
+        }
+        catch (Exception ex) { AppendLog("开机自启挂载失败：" + ex.Message); }
     }
 
     private async Task RunMountAsync()
