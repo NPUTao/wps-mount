@@ -988,7 +988,7 @@ public partial class MainWindow : Window
             ConfigStore.SaveMounts(Paths.ConfigFile, mounts);
             ReloadConfig();
             AppendLog(mounts.Length == 0
-                ? "✅ 已保存挂载清单（空 = 默认双盘：个人 + 团队）"
+                ? "✅ 已保存挂载清单（空 = 默认双盘：个人空间 + 团队文档）"
                 : "✅ 已保存挂载清单：" + mounts + "（断开重挂后生效）");
             RefreshUi();
         }
