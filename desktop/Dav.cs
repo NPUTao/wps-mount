@@ -770,7 +770,9 @@ public sealed class UploadQueue
                 // 失败：保留 pending（挂载盘里文件仍可见、可读 tmp），数据未丢，日志提示
                 if (uploadEx is WpsException w && w.Status == 403)
                 {
-                    _log("⚠ 上传失败 " + it.Name + "：云端无权限（HTTP 403）——你在该群是普通成员，没有上传权限。请让群管理员开启成员上传权限，或挂载你自己创建的群。文件暂存本地未丢失。");
+                    _log("⚠ 上传失败 " + it.Name + "：云端拒绝（HTTP 403）。");
+                    _log("   云端详情：" + w.Message);
+                    _log("   常见原因：该群未开放成员上传权限（群设置→成员权限）、账号未加入该群、或企业外部访客受限。文件暂存本地未丢失。");
                 }
                 else
                 {

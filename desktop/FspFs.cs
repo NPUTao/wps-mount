@@ -515,11 +515,11 @@ internal sealed class WpsFileSystem : FileSystemBase
             }
             catch (WpsException wex) when (wex.Status == 403)
             {
-                // WPS 云端权限拒绝：普通成员在别人创建的群里无上传/建文件夹权限。
-                // Windows 会把 STATUS_ACCESS_DENIED 弹成“你需要权限来执行此操作”——
-                // 真正原因记录在日志里（是云端权限，不是本机权限）。
-                _log($"⚠ 新建文件夹失败：云端无权限（HTTP 403）——{p}");
-                _log("   你在该群是普通成员，没有上传权限。请让群管理员在 WPS 中开启成员上传权限，或挂载你自己创建的群。");
+                // WPS 云端权限拒绝。注意：普通成员也可能有上传权限（取决于该群的成员上传设置），
+                // 同样的群创建者/管理员不受限——所以 403 时把云端原始错误打出来定位真实原因。
+                _log($"⚠ 新建文件夹失败：云端拒绝（HTTP 403）——{p}");
+                _log($"   云端详情：{wex.Message}");
+                _log("   常见原因：该群未开放成员上传权限（群设置→成员权限）、账号未加入该群、或企业外部访客受限。");
                 return STATUS_ACCESS_DENIED;
             }
             catch (Exception ex) { _log("⚠ 新建文件夹失败：" + ex.Message); return STATUS_ACCESS_DENIED; }

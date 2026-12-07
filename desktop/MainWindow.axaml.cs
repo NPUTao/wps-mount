@@ -480,14 +480,15 @@ public partial class MainWindow : Window
         _queueP = new UploadQueue(_client, _treeP, s => AppendLog(s), deleteTimeoutSec: _cfg.DeleteTimeoutSec);
     }
 
-    /// <summary>当前挂载计划（挂载清单为空时回退为默认双盘：个人 + 团队）</summary>
+    /// <summary>当前挂载计划（挂载清单为空时回退为默认双盘：个人空间用具体组——聚合虚拟根不可写，
+    /// 新建文件会被 Windows 弹“需要权限”；团队文档保持聚合便于浏览全部群）。</summary>
     private List<(string Label, string Root, string Drive)> MountPlan()
     {
         var plan = _cfg.MountList();
         if (plan.Count == 0)
             plan = new List<(string, string, string)>
             {
-                ("个人空间", "personal", _cfg.Drive),
+                ("个人空间", "我的企业文档", _cfg.Drive),
                 ("团队文档", "team", _cfg.DriveTeam),
             };
         return plan;
@@ -928,7 +929,7 @@ public partial class MainWindow : Window
         foreach (var (label, root, drive) in _cfg.MountList()) AddMountRow(label, root, drive);
         if (_mountRows.Children.Count == 0)
         {
-            AddMountRow("个人空间", "personal", _cfg.Drive);
+            AddMountRow("个人空间", "我的企业文档", _cfg.Drive);
             AddMountRow("团队文档", "team", _cfg.DriveTeam);
         }
     }
