@@ -513,6 +513,15 @@ internal sealed class WpsFileSystem : FileSystemBase
                 FileInfo = NodeInfo(node);
                 return STATUS_SUCCESS;
             }
+            catch (WpsException wex) when (wex.Status == 403)
+            {
+                // WPS 云端权限拒绝：普通成员在别人创建的群里无上传/建文件夹权限。
+                // Windows 会把 STATUS_ACCESS_DENIED 弹成“你需要权限来执行此操作”——
+                // 真正原因记录在日志里（是云端权限，不是本机权限）。
+                _log($"⚠ 新建文件夹失败：云端无权限（HTTP 403）——{p}");
+                _log("   你在该群是普通成员，没有上传权限。请让群管理员在 WPS 中开启成员上传权限，或挂载你自己创建的群。");
+                return STATUS_ACCESS_DENIED;
+            }
             catch (Exception ex) { _log("⚠ 新建文件夹失败：" + ex.Message); return STATUS_ACCESS_DENIED; }
         }
 

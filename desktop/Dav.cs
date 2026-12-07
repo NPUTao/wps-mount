@@ -737,6 +737,7 @@ public sealed class UploadQueue
             // 真正的云端上传在后台进行（大文件要几分钟）——没有这两行日志完全不可见。
             var sw = System.Diagnostics.Stopwatch.StartNew();
             _log($"📤 上传中：{it.Name}（{FmtSize(it.H.Size)}）");
+            Exception? uploadEx = null;
             try
             {
                 await using var fs = File.OpenRead(it.TmpPath);
@@ -750,6 +751,7 @@ public sealed class UploadQueue
             {
                 ok = false;
                 err = ex.Message;
+                uploadEx = ex;
             }
 
             Interlocked.Add(ref _pendingBytes, -it.H.Size);
@@ -766,7 +768,14 @@ public sealed class UploadQueue
             else
             {
                 // 失败：保留 pending（挂载盘里文件仍可见、可读 tmp），数据未丢，日志提示
-                _log("⚠ 上传失败 " + it.Name + "：" + err + "（文件暂存本地，稍后重试复制）");
+                if (uploadEx is WpsException w && w.Status == 403)
+                {
+                    _log("⚠ 上传失败 " + it.Name + "：云端无权限（HTTP 403）——你在该群是普通成员，没有上传权限。请让群管理员开启成员上传权限，或挂载你自己创建的群。文件暂存本地未丢失。");
+                }
+                else
+                {
+                    _log("⚠ 上传失败 " + it.Name + "：" + err + "（文件暂存本地，稍后重试复制）");
+                }
             }
             lock (_lock) _active.Remove((it.GroupId, it.ParentId, it.Name));
             it.Tcs.TrySetResult(ok);
