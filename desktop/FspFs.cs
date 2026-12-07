@@ -663,17 +663,21 @@ internal sealed class WpsFileSystem : FileSystemBase
         }
     }
 
-    /// <summary>下载一块到 buf：八条独立直链分片并行（CDN 按直链限速，多链叠加）。
-    /// 实测：单链 6.9 / 4 链 18.8 / 8 链 21.1 / 16 链触发 CDN 并发限流直接超时——8 链为安全上限。
-    /// 拿不到多链时退回单流。停滞且无数据时抛 DownloadStallException；返回最长连续前缀。</summary>
+    /// <summary>全局下载闸门：Explorer 缩略图风暴会同时读几十个文件，几十个并发连接触发
+    /// CDN 对单 IP 的并发限流（连接挂起不给数据 → 批量 30 秒超时，日志“读取停滞”风暴）。
+    /// 信号量把同时活跃的下载连接压到 6 个，风暴排队化；多盘多实例共享同一闸门。</summary>
+    private static readonly SemaphoreSlim DownloadGate = new SemaphoreSlim(6, 6);
+
+    /// <summary>下载一块到 buf：六条独立直链分片并行（CDN 按直链限速，多链叠加；分片数与全局闸门对齐）。
+    /// 拿不到多链时退回单流。全部无数据时抛 DownloadStallException；返回最长连续前缀。</summary>
     private int DownloadChunk(WpsNode node, long start, byte[] buf)
     {
         var take = buf.Length;
         List<string> urls;
-        try { urls = _client.GetDownloadUrlsAsync(node.GroupId, node.FileId, 8).GetAwaiter().GetResult(); }
+        try { urls = _client.GetDownloadUrlsAsync(node.GroupId, node.FileId, 6).GetAwaiter().GetResult(); }
         catch { urls = new List<string>(); }
         if (urls.Count < 2)
-            return DownloadChunkSingle(node, start, buf);
+            return DownloadChunkSingle(node, start, buf).GetAwaiter().GetResult();
 
         var parts = urls.Count;
         var partLen = (take + parts - 1) / parts;
@@ -682,7 +686,7 @@ internal sealed class WpsFileSystem : FileSystemBase
         {
             var len = Math.Min(partLen, take - i * partLen);
             if (len <= 0) return;
-            try { done[i] = DownloadPart(node, start + (long)i * partLen, buf, i * partLen, len, urls[i]); }
+            try { done[i] = DownloadPart(node, start + (long)i * partLen, buf, i * partLen, len, urls[i]).GetAwaiter().GetResult(); }
             catch { }
         });
         // 有效长度 = 最长连续前缀（片 i 不满时其后片即使有数据也有洞，不能计入）
@@ -699,51 +703,64 @@ internal sealed class WpsFileSystem : FileSystemBase
         return filled;
     }
 
-    /// <summary>单流下载一块（多链不可用时的回退路径）。</summary>
-    private int DownloadChunkSingle(WpsNode node, long start, byte[] buf)
+    /// <summary>单流下载一块（多链不可用时的回退路径）。同样受全局下载闸门约束。</summary>
+    private async Task<int> DownloadChunkSingle(WpsNode node, long start, byte[] buf)
     {
         var take = buf.Length;
         var filled = 0;
         var stalled = false;
-        using (var src = OpenDownloadThrottled(node, start).GetAwaiter().GetResult())
+        var stall = TimeSpan.FromSeconds(_cfg.DownloadStallSec <= 0 ? 15 : _cfg.DownloadStallSec);
+        if (!await DownloadGate.WaitAsync(stall))
+            throw new DownloadStallException("下载排队超时（并发限流保护）");
+        try
         {
-            var stall = TimeSpan.FromSeconds(_cfg.DownloadStallSec <= 0 ? 15 : _cfg.DownloadStallSec);
-            while (filled < take)
+            using (var src = await OpenDownloadThrottled(node, start))
             {
-                var t = Task<int>.Factory.StartNew(
-                    () => src.Read(buf, filled, take - filled),
-                    CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-                if (!t.Wait(stall)) { stalled = true; break; }
-                var n = t.Result;
-                if (n <= 0) break;
-                filled += n;
+                while (filled < take)
+                {
+                    var t = Task<int>.Factory.StartNew(
+                        () => src.Read(buf, filled, take - filled),
+                        CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                    if (!t.Wait(stall)) { stalled = true; break; }
+                    var n = t.Result;
+                    if (n <= 0) break;
+                    filled += n;
+                }
             }
         }
+        finally { DownloadGate.Release(); }
         if (filled == 0 && stalled)
             throw new DownloadStallException(
                 $"下载流 {_cfg.DownloadStallSec} 秒无数据（连接已中断，请重试）");
         return filled;
     }
 
-    /// <summary>用指定直链下载一个分片到 buf[bufOff..]（带不活动超时，停滞保留部分数据）。</summary>
-    private int DownloadPart(WpsNode node, long start, byte[] buf, int bufOff, int len, string url)
+    /// <summary>用指定直链下载一个分片到 buf[bufOff..]（带不活动超时，停滞保留部分数据）。
+    /// 受全局下载闸门约束：排队 15 秒拿不到名额按停滞处理。</summary>
+    private async Task<int> DownloadPart(WpsNode node, long start, byte[] buf, int bufOff, int len, string url)
     {
         var filled = 0;
         var stalled = false;
-        using (var src = _client.OpenDownloadAsync(node.GroupId, node.FileId, start, url).GetAwaiter().GetResult())
+        var stall = TimeSpan.FromSeconds(_cfg.DownloadStallSec <= 0 ? 15 : _cfg.DownloadStallSec);
+        if (!await DownloadGate.WaitAsync(stall))
+            throw new DownloadStallException("下载排队超时（并发限流保护）");
+        try
         {
-            var stall = TimeSpan.FromSeconds(_cfg.DownloadStallSec <= 0 ? 15 : _cfg.DownloadStallSec);
-            while (filled < len)
+            using (var src = await _client.OpenDownloadAsync(node.GroupId, node.FileId, start, url))
             {
-                var t = Task<int>.Factory.StartNew(
-                    () => src.Read(buf, bufOff + filled, len - filled),
-                    CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-                if (!t.Wait(stall)) { stalled = true; break; }
-                var n = t.Result;
-                if (n <= 0) break;
-                filled += n;
+                while (filled < len)
+                {
+                    var t = Task<int>.Factory.StartNew(
+                        () => src.Read(buf, bufOff + filled, len - filled),
+                        CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                    if (!t.Wait(stall)) { stalled = true; break; }
+                    var n = t.Result;
+                    if (n <= 0) break;
+                    filled += n;
+                }
             }
         }
+        finally { DownloadGate.Release(); }
         return filled;
     }
 
