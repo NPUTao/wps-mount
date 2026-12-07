@@ -26,12 +26,17 @@
 
 ## 快速开始
 
-1. 安装 [WinFsp](https://winfsp.dev/)（本地磁盘模式需要，装一次即可；不装则自动退回网络盘模式）
-2. 运行 `WpsMount.exe` → 首次自动弹出浏览器登录 WPS
-3. 主页点【▶ 启动服务】→【💻 一键挂载】（挂载需管理员权限，自动弹 UAC）
-4. 打开资源管理器即可像本地盘一样使用
+**方式一（推荐，无需编译）**：从 [Releases](https://github.com/NPUTao/wps-mount/releases) 下载 `WpsMount-v1.0.0-Setup.zip` → 解压 → 双击 `install.bat`：
+- 自动复制程序到 `Program Files\WpsMount`
+- 自动检测 WinFsp 驱动（未装会询问是否打开官网下载）
+- 可选创建桌面快捷方式
+- 安装完成后运行 `WpsMount.exe`，首次自动弹浏览器登录 WPS
 
-更细的挂载管理：左侧【挂载管理】页 → 目录树点选目录 →【➕ 挂载此目录】→ 保存 → 断开重挂生效。
+**方式二（源码运行）**：
+1. 安装 [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) 和 [WinFsp](https://winfsp.dev/)（本地磁盘模式需要）
+2. 运行 `desktop\WpsMount.exe`（或 `powershell -File desktop\build.ps1` 自行编译到 dist-net\）
+
+**使用**：主页点【▶ 启动服务】→【💻 一键挂载】（挂载需管理员权限，自动弹 UAC）→ 资源管理器像本地盘一样使用。更细的挂载管理：左侧【挂载管理】页 → 目录树点选目录 →【➕ 挂载此目录】→ 保存 → 断开重挂生效。
 
 ## 构建
 
