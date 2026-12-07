@@ -87,7 +87,8 @@ public partial class MainWindow : Window
         BuildMountRows();
         SpeedLimits.Upload.Limit = (long)(_cfg.UploadSpeedMB * 1048576);
         SpeedLimits.Download.Limit = (long)(_cfg.DownloadSpeedMB * 1048576);
-        try { System.IO.File.WriteAllText(Paths.LogFile, $"[{DateTime.Now:HH:mm:ss}] ===== 会话开始 ====={Environment.NewLine}"); } catch { }
+        // 日志跨会话追加（不再覆盖）：开机自启的失败记录不会被下一次启动抹掉，便于排查
+        try { System.IO.File.AppendAllText(Paths.LogFile, $"[{DateTime.Now:HH:mm:ss}] ===== 会话开始 ====={Environment.NewLine}"); } catch { }
         InitTray();
         AppendLog("WPS 网盘挂载已启动");
         AppendLog("提示：主页点【登录 / 重新登录】，在弹出的浏览器里完成登录。");
@@ -766,7 +767,8 @@ public partial class MainWindow : Window
         return (null, drive);
     }
 
-    /// <summary>开机自启流程：启动服务（若配置）+ 自动挂载全部盘。</summary>
+    /// <summary>开机自启流程：等网络就绪 + 自动挂载（失败自动重试 3 次——开机后 WiFi/DNS
+    /// 经常尚未就绪，首次挂载的组列表 API 会失败，之前因此 Z: 未挂载、点标签弹“位置不可用”）。</summary>
     private async Task AutoMountOnBoot()
     {
         try
@@ -774,9 +776,19 @@ public partial class MainWindow : Window
             await Task.Delay(1000); // 尽早挂载：Explorer 会恢复上次打开的盘标签，挂载越早完成弹“位置不可用”的窗口越小
             if (string.IsNullOrWhiteSpace(_cfg.Cookie)) { AppendLog("开机自启：尚未登录，跳过自动挂载"); return; }
             if (_chkAutoStart.IsChecked == true && _server == null) StartServer();
-            if (AnyDriveMounted()) return;
-            AppendLog("开机自启：正在自动挂载……");
-            await RunMountAsync();
+            for (var attempt = 1; attempt <= 3; attempt++)
+            {
+                if (AnyDriveMounted()) return;
+                AppendLog($"开机自启：正在自动挂载（第 {attempt}/3 次）……");
+                await RunMountAsync();
+                if (AnyDriveMounted()) { return; }
+                if (attempt < 3)
+                {
+                    AppendLog("挂载未成功（开机后网络可能尚未就绪），5 秒后重试……");
+                    await Task.Delay(TimeSpan.FromSeconds(5));
+                }
+            }
+            AppendLog("开机自启：自动挂载未成功，可稍后在主页手动点【一键挂载】。");
         }
         catch (Exception ex) { AppendLog("开机自启挂载失败：" + ex.Message); }
     }
