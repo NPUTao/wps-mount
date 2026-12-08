@@ -90,6 +90,9 @@ public partial class MainWindow : Window
         // 日志跨会话追加（不再覆盖）：开机自启的失败记录不会被下一次启动抹掉，便于排查
         try { System.IO.File.AppendAllText(Paths.LogFile, $"[{DateTime.Now:HH:mm:ss}] ===== 会话开始 ====={Environment.NewLine}"); } catch { }
         InitTray();
+        InitLogFlush(); // 日志批处理：400ms 聚合刷 UI（大量上传/下载时不打爆 UI 线程）
+        if (Autostart.RepairIfStale()) // 启动自愈：旧版坏自启脚本（开机 800A0401 弹窗）或 exe 路径变化时自动重写
+            AppendLog("检测到旧版开机自启脚本已损坏（开机报「语句未结束」），已自动修复");
         AppendLog("WPS 网盘挂载已启动");
         AppendLog("提示：主页点【登录 / 重新登录】，在弹出的浏览器里完成登录。");
         if (Program.AutoStartMode) _ = AutoMountOnBoot(); // 开机自启：启动完成后自动挂载
@@ -534,22 +537,45 @@ public partial class MainWindow : Window
         _suppressAuto = false;
     }
 
+    // 日志批处理：大量上传/下载时每秒可达 50+ 行，逐行 Text += 在 UI 线程是 O(n²) 拼接
+    // （曾把 UI 线程打满导致应用卡死）。改为后台线程写文件 + 400ms 批量刷 UI。
+    private readonly object _logGate = new();
+    private readonly System.Text.StringBuilder _logBuf = new System.Text.StringBuilder();
+    private DispatcherTimer? _flushTick;
+
     public void AppendLog(string message)
     {
         var line = $"[{DateTime.Now:HH:mm:ss}] {message}";
-        if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => Write(line)); return; }
-        Write(line);
-
-        void Write(string l)
+        try { System.IO.File.AppendAllText(Paths.LogFile, line + Environment.NewLine); } catch { }
+        lock (_logGate)
         {
-            _log.Text += l + Environment.NewLine;
-            // 内存保护：日志框超过 ~256KB 时砍掉前半（完整日志仍在 log.txt 里）
+            _logBuf.AppendLine(line);
+            if (_logBuf.Length > 65536) _logBuf.Remove(0, _logBuf.Length / 2); // 缓冲防膨胀
+        }
+    }
+
+    private void InitLogFlush()
+    {
+        // 常驻低频定时器（空缓冲时直接返回，开销可忽略）；AppendLog 可能来自后台线程，
+        // 不能在那里触碰 DispatcherTimer，故不在 AppendLog 里 Start。
+        _flushTick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        _flushTick.Tick += (_, _) =>
+        {
+            string chunk;
+            lock (_logGate)
+            {
+                if (_logBuf.Length == 0) return;
+                chunk = _logBuf.ToString();
+                _logBuf.Clear();
+            }
+            _log.Text += chunk;
+            // UI 日志框超过 ~256KB 时砍掉前半（完整日志仍在 log.txt 里）
             if (_log.Text.Length > 262144)
                 _log.Text = "……（已裁剪早期日志，完整内容见 log.txt）……" + Environment.NewLine +
                             _log.Text[(_log.Text.Length / 2)..];
             _log.CaretIndex = _log.Text?.Length ?? 0;
-            try { System.IO.File.AppendAllText(Paths.LogFile, l + Environment.NewLine); } catch { }
-        }
+        };
+        _flushTick.Start();
     }
 
     // ---------------- 内存优化 & 托盘常驻 ----------------

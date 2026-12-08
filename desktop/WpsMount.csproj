@@ -12,6 +12,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- 安装器是独立 WinForms 项目（installer\WpsMount.Installer），不参与主程序编译 -->
+    <Compile Remove="installer\**" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="System.IO" />
     <Using Include="System.Net.Http" />
     <Using Include="System.Linq" />

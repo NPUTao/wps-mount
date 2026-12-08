@@ -630,8 +630,9 @@ internal sealed class WpsFileSystem : FileSystemBase
                         if (seq) want = Math.Min(want * 4, 16L << 20);
                         var take = (int)Math.Min(size - (long)Offset, want);
                         var buf = new byte[take];
-                        // 下载状态可见化：≥1MB 的文件才记录（缩略图等小读取不刷屏）
-                        if (node.Size >= 1024 * 1024)
+                        // 下载状态可见化：≥1MB 的文件才记录，且 512KB 小预读（Explorer 缩略图探测）不打——
+                        // 浏览大文件夹时每秒几十个缩略图请求会刷爆日志（UI 已批处理，但仍降噪）
+                        if (node.Size >= 1024 * 1024 && want > (512L << 10))
                             _log($"📥 下载：{node.Path}（{FmtSize(node.Size)}，从 {FmtSize((long)Offset)} 起 {FmtSize(take)}）");
                         var filled = DownloadChunk(node, (long)Offset, buf);
                         if (filled == 0)

@@ -617,8 +617,10 @@ public sealed class UploadQueue
     /// <summary>排队上限（字节）：超过后 PUT 背压等待，防止 Temp 磁盘被吃满。</summary>
     public const long MaxPendingBytes = 1536L << 20;
 
+    /// <summary>workers：每盘上传并发数。3 盘 × 3 = 9 个并发上传连接——
+    /// 之前 6/盘（18 并发）在批量上传时会饿死列目录 API（Explorer 目录切换卡死）并触发 CDN 并发限流。</summary>
     public UploadQueue(IWpsClient client, DavTree tree, Action<string>? log, SpeedLimiter? upLimiter = null,
-        int workers = 6, int deleteTimeoutSec = 300)
+        int workers = 3, int deleteTimeoutSec = 300)
     {
         _client = client;
         _tree = tree;

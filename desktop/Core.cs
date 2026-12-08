@@ -512,16 +512,51 @@ public static class Autostart
         }
     }
 
-    public static string Install()
+    /// <summary>生成自启脚本内容。VBScript 字符串内引号写成两个引号，且整条命令
+    /// （exe 路径 + autostart 参数）必须位于同一个字符串字面量内——
+    /// 旧版曾把 autostart 拼到引号外，wscript 编译时报 800A0401「语句未结束」开机弹窗。</summary>
+    private static string BuildScript()
     {
         var cmd = AutoStartCommand.Replace("\"", "\"\"");
-        var vbs =
+        return
             "Set sh = CreateObject(\"WScript.Shell\")\r\n" +
             "sh.CurrentDirectory = \"" + Paths.BaseDir + "\"\r\n" +
             "sh.Run \"" + cmd + "\", 0, False\r\n";
+    }
+
+    /// <summary>已安装但脚本内容与当前期望不一致（旧版损坏格式 / exe 位置变化）→ 需要重写。</summary>
+    public static bool NeedsRepair
+    {
+        get
+        {
+            if (!File.Exists(VbsPath)) return false;
+            try
+            {
+                var current = File.ReadAllText(VbsPath, Encoding.GetEncoding("GB18030"));
+                return current.Trim() != BuildScript().Trim();
+            }
+            catch { return true; }
+        }
+    }
+
+    public static string Install()
+    {
         Directory.CreateDirectory(StartupDir);
-        File.WriteAllText(VbsPath, vbs, Encoding.GetEncoding("GB18030"));
+        File.WriteAllText(VbsPath, BuildScript(), Encoding.GetEncoding("GB18030"));
         return VbsPath;
+    }
+
+    /// <summary>启动自愈：开机自启已开启但脚本是旧版坏格式（开机弹 800A0401 错误窗、自启不生效）
+    /// 或 exe 路径已变化时，自动重写为当前正确内容。已正确则不动。</summary>
+    public static bool RepairIfStale()
+    {
+        try
+        {
+            if (!NeedsRepair) return false;
+            Install();
+            return true;
+        }
+        catch { return false; }
     }
 
     public static bool Uninstall()
