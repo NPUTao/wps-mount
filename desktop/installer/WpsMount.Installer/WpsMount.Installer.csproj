@@ -44,7 +44,7 @@
     <Copy SourceFiles="@(PayloadFiles)" DestinationFiles="@(PayloadFiles->'$(PayloadDir)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
     <Copy SourceFiles="..\install.bat" DestinationFolder="$(PayloadDir)" SkipUnchangedFiles="true" />
     <!-- Compress-Archive 对部分 dll 报 PermissionDenied（cmdlet 已知 bug），改用 .NET ZipFile API -->
-    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -Command &quot;Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory('$(PayloadDir)', '$(PayloadZip)', [System.IO.Compression.CompressionLevel]::Optimal, $false)&quot;" />
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -Command &quot;if (Test-Path '$(PayloadZip)') { Remove-Item '$(PayloadZip)' -Force }; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory('$(PayloadDir)', '$(PayloadZip)', [System.IO.Compression.CompressionLevel]::Optimal, $false)&quot;" />
     <ItemGroup>
       <EmbeddedResource Include="$(PayloadZip)" Link="payload.zip" />
     </ItemGroup>
