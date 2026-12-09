@@ -31,7 +31,7 @@ namespace WpsMount.Wui
                 }
             }).Start();
 
-            // InitTray(); // TODO: 托盘 H.NotifyIcon 崩溃排查中（stowed exception），先禁用验证
+            InitTray();
 
             // 关闭行为：按配置——最小化到托盘（首次弹提示）或直接退出；托盘菜单“退出”= 等待上传后退出
             AppWindow.Closing += (s, e) =>

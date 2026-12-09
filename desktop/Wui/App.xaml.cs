@@ -1,6 +1,6 @@
 using Microsoft.UI.Xaml;
+using System;
 using System.IO;
-using System.Threading;
 
 namespace WpsMount.Wui
 {
@@ -20,12 +20,13 @@ namespace WpsMount.Wui
                 catch { }
                 e.Handled = true;
             };
-            // InitializeComponent(); // TODO 二分排查：暂禁 XAML 资源初始化
+            InitializeComponent();
         }
 
         protected override void OnLaunched(LaunchActivatedEventArgs args)
         {
-            // TODO 二分排查：暂不创建窗口
+            _window = new MainWindow();
+            _window.Activate();
         }
     }
 }
