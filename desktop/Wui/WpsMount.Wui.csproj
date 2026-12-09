@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- WinUI 3 前端：后端源码（Wps/FspFs/Dav/Core/Updates/Login）直接 Compile 引用复用 -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>WpsMount.Wui</RootNamespace>
+    <AssemblyName>WpsMount</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <UseWinUI>true</UseWinUI>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <EnableMsixTooling>false</EnableMsixTooling>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <DebugType>none</DebugType>
+    <Version>2.2.0</Version>
+    <!-- 自定义 Main 入口（单实例 + autostart 参数）必须禁用自动生成的 Main -->
+    <DefineConstants>DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <!-- .NET SDK 缺 AppxPackage MSBuild 任务，PRI 生成无法运行——本项目无多语言资源，直接禁用 -->
+    <EnableCoreMrtTooling>false</EnableCoreMrtTooling>
+    <ApplicationIcon>Assets\tray.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.250205002" />
+    <PackageReference Include="H.NotifyIcon.WinUI" Version="2.3.0" />
+    <PackageReference Include="winfsp.net" Version="*" />
+  </ItemGroup>
+
+  <!-- 后端源码复用（不引用旧 Avalonia UI；Updates.cs 依赖 Avalonia 类型，更新检查下轮迁移） -->
+  <ItemGroup>
+    <Compile Include="..\Wps.cs" Link="Backend\Wps.cs" />
+    <Compile Include="..\FspFs.cs" Link="Backend\FspFs.cs" />
+    <Compile Include="..\Dav.cs" Link="Backend\Dav.cs" />
+    <Compile Include="..\Core.cs" Link="Backend\Core.cs" />
+    <Compile Include="..\Login.cs" Link="Backend\Login.cs" />
+  </ItemGroup>
+
+</Project>

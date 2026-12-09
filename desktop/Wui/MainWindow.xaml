@@ -1,0 +1,9 @@
+<Window
+    x:Class="WpsMount.Wui.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="WPS 网盘挂载">
+
+    <!-- TODO 二分排查：先空窗口，确认存活后逐层加回 -->
+    <TextBlock Margin="20" Text="WinUI 3 空窗口二分测试——如果你能看到这行字，窗口层正常。" />
+</Window>
