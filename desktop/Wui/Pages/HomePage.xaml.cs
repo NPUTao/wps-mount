@@ -46,21 +46,22 @@ namespace WpsMount.Wui.Pages
             SetBusy(_busy);
         }
 
-        private async void BtnLogin_Click(object sender, RoutedEventArgs e)
+        public async void BtnLogin_Click(object sender, RoutedEventArgs e)
         {
             if (_busy) return;
+            Backend.AppendLog("点击【登录】：开始登录流程……");
             SetBusy(true);
             await Backend.RunLoginAsync();
             RefreshUi();
         }
 
-        private void BtnStart_Click(object sender, RoutedEventArgs e)
+        public void BtnStart_Click(object sender, RoutedEventArgs e)
         {
             Backend.StartServer();
             RefreshUi();
         }
 
-        private async void BtnStop_Click(object sender, RoutedEventArgs e)
+        public async void BtnStop_Click(object sender, RoutedEventArgs e)
         {
             if (_busy) return;
             SetBusy(true);
@@ -68,7 +69,7 @@ namespace WpsMount.Wui.Pages
             RefreshUi();
         }
 
-        private async void BtnMount_Click(object sender, RoutedEventArgs e)
+        public async void BtnMount_Click(object sender, RoutedEventArgs e)
         {
             if (_busy) return;
             SetBusy(true);
@@ -76,7 +77,7 @@ namespace WpsMount.Wui.Pages
             RefreshUi();
         }
 
-        private void BtnUnmount_Click(object sender, RoutedEventArgs e)
+        public void BtnUnmount_Click(object sender, RoutedEventArgs e)
         {
             Backend.RunUnmountAll();
             RefreshUi();

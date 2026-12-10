@@ -19,6 +19,14 @@ namespace WpsMount.Wui
             Title = "WPS 网盘挂载";
             AppWindow.Title = "WPS 网盘挂载";
 
+            // 窗口尺寸与居中（WinUI 3 的 Window 无 Width/Height 属性）
+            var wa = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Nearest);
+            var size = new Windows.Graphics.SizeInt32(1000, 700);
+            AppWindow.Resize(size);
+            AppWindow.Move(new Windows.Graphics.PointInt32(
+                wa.WorkArea.X + Math.Max(0, (wa.WorkArea.Width - size.Width) / 2),
+                wa.WorkArea.Y + Math.Max(0, (wa.WorkArea.Height - size.Height) / 2)));
+
             ContentFrame.Navigate(typeof(Pages.HomePage));
 
             // 单实例唤醒：另一个实例启动时弹出本窗口
@@ -106,9 +114,24 @@ namespace WpsMount.Wui
                 _tray = new TaskbarIcon
                 {
                     ToolTipText = "WPS 网盘挂载",
-                    // 不设 IconSource：H.NotifyIcon 无图标时提取当前进程 exe 的内嵌图标（Assets\tray.ico）
+                    // XAML 右键菜单必须用 SecondWindow 模式（默认 PopupMenu 不渲染 MenuFlyout）
+                    ContextMenuMode = ContextMenuMode.SecondWindow,
                 };
+                // 托盘图标：WinUI 层用 IconSource（BitmapImage），Core 层用 Icon——双保险
+                try
+                {
+                    var icoPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "tray.ico");
+                    if (System.IO.File.Exists(icoPath))
+                    {
+                        _tray.Icon = new System.Drawing.Icon(icoPath);
+                        _tray.IconSource = new BitmapImage(new Uri("file:///" + icoPath.Replace('\\', '/')));
+                    }
+                }
+                catch { }
                 _tray.ForceCreate();
+                // 左键单击 → 恢复主窗口（从托盘唤回）。WinUI 版无 Click 事件，用 Command 模式
+                _tray.NoLeftClickDelay = true; // 立即响应单击（不等双击判定窗口）
+                _tray.LeftClickCommand = new SimpleCommand(() => DispatcherQueue.TryEnqueue(ShowMain));
 
                 var flyout = new MenuFlyout();
                 var show = new MenuFlyoutItem { Text = "显示主窗口" };
@@ -132,7 +155,7 @@ namespace WpsMount.Wui
         }
 
         /// <summary>导航：侧栏选择 → 切换页面。</summary>
-        private void Nav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+        public void Nav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
         {
             if (args.SelectedItem is not NavigationViewItem item) return;
             var tag = item.Tag?.ToString();
@@ -148,4 +171,14 @@ namespace WpsMount.Wui
         }
 
     }
+}
+
+/// <summary>极简 ICommand（托盘 LeftClickCommand 需要）。</summary>
+internal sealed class SimpleCommand : System.Windows.Input.ICommand
+{
+    private readonly Action _exec;
+    public SimpleCommand(Action exec) => _exec = exec;
+    public event EventHandler? CanExecuteChanged;
+    public bool CanExecute(object? parameter) => true;
+    public void Execute(object? parameter) => _exec();
 }

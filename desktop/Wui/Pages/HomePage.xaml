@@ -28,11 +28,11 @@
             </Border>
 
             <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button x:Name="BtnLogin" Content="🔑 登录 / 重新登录" Style="{ThemeResource AccentButtonStyle}" Click="BtnLogin_Click" />
-                <Button x:Name="BtnStart" Content="▶ 启动服务" Style="{ThemeResource AccentButtonStyle}" Click="BtnStart_Click" />
-                <Button x:Name="BtnStop" Content="■ 停止服务" Click="BtnStop_Click" />
-                <Button x:Name="BtnMount" Content="💻 一键挂载" Style="{ThemeResource AccentButtonStyle}" Click="BtnMount_Click" />
-                <Button x:Name="BtnUnmount" Content="🔌 断开全部盘" Click="BtnUnmount_Click" />
+                <Button x:Name="BtnLogin" Content="🔑 登录 / 重新登录" Style="{ThemeResource AccentButtonStyle}" Click="{x:Bind BtnLogin_Click}" />
+                <Button x:Name="BtnStart" Content="▶ 启动服务" Style="{ThemeResource AccentButtonStyle}" Click="{x:Bind BtnStart_Click}" />
+                <Button x:Name="BtnStop" Content="■ 停止服务" Click="{x:Bind BtnStop_Click}" />
+                <Button x:Name="BtnMount" Content="💻 一键挂载" Style="{ThemeResource AccentButtonStyle}" Click="{x:Bind BtnMount_Click}" />
+                <Button x:Name="BtnUnmount" Content="🔌 断开全部盘" Click="{x:Bind BtnUnmount_Click}" />
             </StackPanel>
 
             <TextBlock Text="操作顺序：登录 → 启动服务 → 一键挂载（挂载需管理员权限，会自动弹 UAC）。"

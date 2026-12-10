@@ -4,12 +4,163 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <ScrollViewer>
-        <StackPanel Margin="28,26" Spacing="14" MaxWidth="920" HorizontalAlignment="Left">
+        <StackPanel Margin="28,26,28,24" Spacing="14" MaxWidth="920" HorizontalAlignment="Left">
             <TextBlock Text="设置" Style="{ThemeResource TitleTextBlockStyle}" />
-            <InfoBar
-                IsOpen="True" IsClosable="False" Severity="Informational"
-                Title="迁移中"
-                Message="设置页正在迁移到新 UI。当前版本的限速 / 防卡死参数 / 缓存目录 / 开机自启等设置可先使用旧版程序调整（config.toml 兼容，两个版本互通）。" />
+
+            <!-- 语言 -->
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="18,14">
+                <Grid ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Spacing="4">
+                        <TextBlock Text="界面语言" />
+                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="13" Text="中文 / English（立即生效）" />
+                    </StackPanel>
+                    <ComboBox x:Name="CmbLang" Grid.Column="1" Width="180" VerticalAlignment="Center" SelectionChanged="{x:Bind CmbLang_SelectionChanged}" />
+                </Grid>
+            </Border>
+
+            <!-- 关闭行为 -->
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="18,14">
+                <Grid ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Spacing="4">
+                        <TextBlock Text="关闭按钮行为" />
+                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="13" Text="点 ✕ 时最小化到托盘常驻，还是直接退出程序" />
+                    </StackPanel>
+                    <ComboBox x:Name="CmbCloseAction" Grid.Column="1" Width="180" VerticalAlignment="Center" SelectionChanged="{x:Bind CmbCloseAction_SelectionChanged}" />
+                </Grid>
+            </Border>
+
+            <!-- 挂载密码 -->
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="18,14">
+                <Grid ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Spacing="4">
+                        <TextBlock Text="挂载密码（WebDAV）" />
+                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="13" TextWrapping="Wrap" Text="网络盘模式访问 http://127.0.0.1:8705/ 时需要的密码；本地磁盘（WinFsp）模式无需密码。" />
+                    </StackPanel>
+                    <Button x:Name="BtnPassword" Grid.Column="1" Content="设置密码" VerticalAlignment="Center" Click="{x:Bind BtnPassword_Click}" />
+                </Grid>
+            </Border>
+
+            <!-- 挂载模式 -->
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="18,14">
+                <Grid ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Spacing="4">
+                        <TextBlock Text="挂载模式" />
+                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="13" Text="本地磁盘（WinFsp）性能最好；自动 = 有 WinFsp 就用本地磁盘（下次挂载生效）" />
+                    </StackPanel>
+                    <ComboBox x:Name="CmbFsMode" Grid.Column="1" Width="180" VerticalAlignment="Center" SelectionChanged="{x:Bind CmbFsMode_SelectionChanged}" />
+                </Grid>
+            </Border>
+
+            <!-- 防卡死 / 缓存参数 -->
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="18,14">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="防卡死 / 缓存参数" />
+                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="13" TextWrapping="Wrap" Text="下载连续停滞超过阈值自动断开重试；删除操作超过阈值强制返回；目录列表缓存 N 秒。" />
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBlock Text="下载停滞" VerticalAlignment="Center" />
+                        <TextBox x:Name="NumStall" Width="70" />
+                        <TextBlock Text="秒    删除超时" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        <TextBox x:Name="NumDelete" Width="70" />
+                        <TextBlock Text="秒    目录缓存" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        <TextBox x:Name="NumCache" Width="70" />
+                        <TextBlock Text="秒" VerticalAlignment="Center" />
+                        <Button x:Name="BtnBehavior" Content="保存" Margin="12,0,0,0" Click="{x:Bind BtnBehavior_Click}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- 缓存管理 -->
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="18,14">
+                <Grid ColumnSpacing="16">
+                    <StackPanel Grid.Column="0" Spacing="8">
+                        <TextBlock Text="缓存目录" />
+                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="13" TextWrapping="Wrap" Text="上传暂存与回收站所在目录；留空 = 系统临时目录（重启应用后生效）" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBox x:Name="TxtCacheDir" Width="330" PlaceholderText="默认：系统临时目录\wpsmount-cache" />
+                            <Button x:Name="BtnCacheDir" Content="保存" Click="{x:Bind BtnCacheDir_Click}" />
+                            <Button x:Name="BtnCacheClean" Content="清理暂存" Margin="8,0,0,0" Click="{x:Bind BtnCacheClean_Click}" />
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="10" VerticalAlignment="Center" MinWidth="200">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="📤" FontSize="14" Width="22" />
+                            <TextBlock Text="上传暂存" Width="64" VerticalAlignment="Center" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock x:Name="TxtCacheTmp" Text="0 个 · 0.0 MB" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="13" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="🗑️" FontSize="14" Width="22" />
+                            <TextBlock Text="回收站" Width="64" VerticalAlignment="Center" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock x:Name="TxtCacheRec" Text="0 个 · 0.0 MB" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="13" />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- 速度限制 -->
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="18,14">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="速度限制" />
+                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="13" Text="0 = 不限速；立即生效" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="上行" VerticalAlignment="Center" />
+                        <TextBox x:Name="NumUp" Width="90" />
+                        <TextBlock Text="MB/s    下行" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        <TextBox x:Name="NumDown" Width="90" />
+                        <TextBlock Text="MB/s" VerticalAlignment="Center" />
+                        <Button x:Name="BtnSpeed" Content="保存" Margin="12,0,0,0" Click="{x:Bind BtnSpeed_Click}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- 开机自启 -->
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="18,14">
+                <Grid ColumnSpacing="12">
+                    <StackPanel Grid.Column="0" Spacing="4">
+                        <TextBlock Text="开机自启" />
+                        <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="13" Text="开机后自动启动并挂载全部盘（启动延迟 1 秒，失败自动重试 3 次）" />
+                    </StackPanel>
+                    <CheckBox x:Name="ChkAuto" Grid.Column="1" VerticalAlignment="Center" Checked="{x:Bind ChkAuto_Changed}" Unchecked="{x:Bind ChkAuto_Changed}" />
+                </Grid>
+            </Border>
+
+            <!-- 工具 -->
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="18,14">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="工具" />
+                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="13" Text="自检 = 验证登录并列出云端根目录；结果输出到【运行日志】页" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button x:Name="BtnFolder" Content="📂 打开程序目录" Click="{x:Bind BtnFolder_Click}" />
+                        <Button x:Name="BtnCheck" Content="🩺 自检" Click="{x:Bind BtnCheck_Click}" />
+                        <Button x:Name="BtnProbe" Content="🔎 探测团队接口" Click="{x:Bind BtnProbe_Click}" />
+                        <Button x:Name="BtnWikiProbe" Content="📋 抓包知识库" Click="{x:Bind BtnWikiProbe_Click}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- 退出 -->
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="18,14">
+                <Button x:Name="BtnExit" Content="退出程序" HorizontalAlignment="Right" Click="{x:Bind BtnExit_Click}" />
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </Page>

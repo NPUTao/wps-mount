@@ -7,6 +7,8 @@ namespace WpsMount.Wui
     public partial class App : Application
     {
         private Window? _window;
+        /// <summary>主窗口引用（设置页退出按钮 / 托盘等需要跨页面操作窗口）。</summary>
+        public static Window? MainWindow;
 
         public App()
         {
@@ -26,6 +28,7 @@ namespace WpsMount.Wui
         protected override void OnLaunched(LaunchActivatedEventArgs args)
         {
             _window = new MainWindow();
+            MainWindow = _window;
             _window.Activate();
         }
     }

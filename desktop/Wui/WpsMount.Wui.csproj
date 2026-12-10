@@ -21,8 +21,6 @@
     <Version>2.2.0</Version>
     <!-- 自定义 Main 入口（单实例 + autostart 参数）必须禁用自动生成的 Main -->
     <DefineConstants>DISABLE_XAML_GENERATED_MAIN</DefineConstants>
-    <!-- .NET SDK 缺 AppxPackage MSBuild 任务，PRI 生成无法运行——本项目无多语言资源，直接禁用 -->
-    <EnableCoreMrtTooling>false</EnableCoreMrtTooling>
     <ApplicationIcon>Assets\tray.ico</ApplicationIcon>
   </PropertyGroup>
 

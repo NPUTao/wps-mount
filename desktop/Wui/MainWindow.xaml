@@ -4,6 +4,34 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="WPS 网盘挂载">
 
-    <!-- TODO 二分排查：先空窗口，确认存活后逐层加回 -->
-    <TextBlock Margin="20" Text="WinUI 3 空窗口二分测试——如果你能看到这行字，窗口层正常。" />
+    <NavigationView x:Name="Nav"
+                    IsBackButtonVisible="Collapsed"
+                    IsSettingsVisible="False"
+                    PaneDisplayMode="Left"
+                    OpenPaneLength="200"
+                    SelectionChanged="{x:Bind Nav_SelectionChanged}">
+        <NavigationView.MenuItems>
+            <NavigationViewItem Content="主页" Tag="home" IsSelected="True">
+                <NavigationViewItem.Icon>
+                    <FontIcon Glyph="&#xE80F;"/>
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="挂载管理" Tag="mounts">
+                <NavigationViewItem.Icon>
+                    <FontIcon Glyph="&#xE8B7;"/>
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="运行日志" Tag="log">
+                <NavigationViewItem.Icon>
+                    <FontIcon Glyph="&#xE7C3;"/>
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="设置" Tag="settings">
+                <NavigationViewItem.Icon>
+                    <FontIcon Glyph="&#xE713;"/>
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+        </NavigationView.MenuItems>
+        <Frame x:Name="ContentFrame"/>
+    </NavigationView>
 </Window>
