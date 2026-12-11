@@ -28,6 +28,7 @@ desktop/obj/
 **/bin/
 **/obj/
 desktop/dist-net/
+desktop/release/
 dist/
 build/
 *.spec.bak

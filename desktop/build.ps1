@@ -1,32 +1,32 @@
-﻿# 构建脚本：用微软官方推荐的 dotnet publish 语法发布到 dist-net
-# 注意：不能用单文件发布 —— WinFsp 绑定 winfsp-msil.dll 是 C++/CLI(IJW) 程序集，
-#       .NET 单文件部署明确不支持 IJW（微软官方限制），故整目录发布
+﻿# 构建脚本：编译 WinUI 3 前端（Wui）→ 输出完整运行目录到 dist-net
+# 注意：必须用 VS MSBuild——dotnet CLI 缺少 AppxPackage PRI 任务（MSB4062）。
 [CmdletBinding()]
 param(
-    [ValidateSet('Release')]
+    [ValidateSet('Debug', 'Release')]
     [string]$Configuration = 'Release'
 )
-Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$ProjectRoot = $PSScriptRoot
-$UserSdk = Join-Path -Path $env:LOCALAPPDATA -ChildPath 'Microsoft\dotnet-sdk\dotnet.exe'
-$DotNet = if (Test-Path -LiteralPath $UserSdk) { $UserSdk } else { 'dotnet' }
+$Desktop = $PSScriptRoot
+$WuiProj = Join-Path $Desktop 'Wui\WpsMount.Wui.csproj'
 
-Write-Host ("使用 SDK： {0}" -f $DotNet) -ForegroundColor Cyan
+# vswhere 定位 MSBuild（VS 2022 或 Build Tools，需含 MSBuild 组件）
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+$msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+if (-not $msbuild) { throw '未找到 MSBuild（需安装 VS 2022 或 Build Tools）' }
+Write-Host ("MSBuild: {0}" -f $msbuild) -ForegroundColor Cyan
 
-# 微软官方推荐的 .NET 发布语法（非单文件，支持 WinFsp 的 C++/CLI 绑定）
-& $DotNet publish $ProjectRoot `
-    -c $Configuration `
-    -r win-x64 `
-    --self-contained false `
-    -p:DebugType=none `
-    -p:DebugSymbols=false `
-    -o (Join-Path -Path $ProjectRoot -ChildPath 'dist-net')
-if ($LASTEXITCODE -ne 0) { throw 'dotnet publish 失败' }
+& $msbuild $WuiProj /restore /p:Configuration=$Configuration /p:Platform=x64 /v:m /nologo
+if ($LASTEXITCODE -ne 0) { throw 'MSBuild 编译失败' }
 
-$exe = Join-Path -Path $ProjectRoot -ChildPath 'dist-net\WpsMount.exe'
+# 输出目录 → dist-net（upgrade.ps1 / make-setup.ps1 / build-installer 以此为源）
+$src = Join-Path $Desktop "Wui\bin\x64\$Configuration\net8.0-windows10.0.19041.0\win-x64"
+if (-not (Test-Path (Join-Path $src 'WpsMount.exe'))) { throw "构建产物缺失：$src" }
+$dst = Join-Path $Desktop 'dist-net'
+if (Test-Path $dst) { Remove-Item $dst -Recurse -Force }
+Copy-Item $src $dst -Recurse -Force
+
 Write-Host ''
-Write-Host '发布完成！' -ForegroundColor Green
-Write-Host ("可执行文件： {0}" -f $exe) -ForegroundColor Green
-Write-Host '运行  WpsMount.exe selftest  可在 dist-net\selftest-result.txt 查看协议自测结果。'
+Write-Host '构建完成！' -ForegroundColor Green
+Write-Host ("运行目录   : {0}" -f $dst)
+Write-Host ("可执行文件 : {0}" -f (Join-Path $dst 'WpsMount.exe'))
