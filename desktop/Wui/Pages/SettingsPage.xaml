@@ -12,6 +12,10 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1" CornerRadius="8" Padding="18,14">
                 <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="4">
                         <TextBlock Text="界面语言" />
                         <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="13" Text="中文 / English（立即生效）" />
@@ -25,6 +29,10 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1" CornerRadius="8" Padding="18,14">
                 <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="4">
                         <TextBlock Text="关闭按钮行为" />
                         <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="13" Text="点 ✕ 时最小化到托盘常驻，还是直接退出程序" />
@@ -38,6 +46,10 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1" CornerRadius="8" Padding="18,14">
                 <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="4">
                         <TextBlock Text="挂载密码（WebDAV）" />
                         <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="13" TextWrapping="Wrap" Text="网络盘模式访问 http://127.0.0.1:8705/ 时需要的密码；本地磁盘（WinFsp）模式无需密码。" />
@@ -51,6 +63,10 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1" CornerRadius="8" Padding="18,14">
                 <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="4">
                         <TextBlock Text="挂载模式" />
                         <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="13" Text="本地磁盘（WinFsp）性能最好；自动 = 有 WinFsp 就用本地磁盘（下次挂载生效）" />
@@ -84,6 +100,10 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1" CornerRadius="8" Padding="18,14">
                 <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="8">
                         <TextBlock Text="缓存目录" />
                         <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="13" TextWrapping="Wrap" Text="上传暂存与回收站所在目录；留空 = 系统临时目录（重启应用后生效）" />
@@ -131,6 +151,10 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1" CornerRadius="8" Padding="18,14">
                 <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Spacing="4">
                         <TextBlock Text="开机自启" />
                         <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="13" Text="开机后自动启动并挂载全部盘（启动延迟 1 秒，失败自动重试 3 次）" />
