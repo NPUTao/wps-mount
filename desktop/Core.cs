@@ -500,69 +500,81 @@ public static class Autostart
             "Microsoft", "Windows", "Start Menu", "Programs", "Startup");
 
     private static string VbsPath => Path.Combine(StartupDir, "WpsMountAutoStart.vbs");
+    private static string LnkPath => Path.Combine(StartupDir, "WpsMountAutostart.lnk");
 
-    public static bool IsInstalled => File.Exists(VbsPath);
+    /// <summary>是否已开启自启（新 .lnk 或旧 .vbs 任一存在）。</summary>
+    public static bool IsInstalled => File.Exists(LnkPath) || File.Exists(VbsPath);
 
-    private static string AutoStartCommand
+    private static string ExePath =>
+        Environment.ProcessPath ?? Path.Combine(Paths.BaseDir, "WpsMount.exe");
+
+    /// <summary>用 WScript.Shell COM 创建快捷方式（反射调用，无需引用 COM 包装程序集）。</summary>
+    private static void CreateLnk(string lnkPath, string exe, string arguments, string workDir)
     {
-        get
+        var shellType = Type.GetTypeFromProgID("WScript.Shell")!;
+        var shell = Activator.CreateInstance(shellType)!;
+        var lnk = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod,
+            null, shell, new object[] { lnkPath })!;
+        var t = lnk.GetType();
+        t.InvokeMember("TargetPath", System.Reflection.BindingFlags.SetProperty, null, lnk, new object[] { exe });
+        t.InvokeMember("Arguments", System.Reflection.BindingFlags.SetProperty, null, lnk, new object[] { arguments });
+        t.InvokeMember("WorkingDirectory", System.Reflection.BindingFlags.SetProperty, null, lnk, new object[] { workDir });
+        t.InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, lnk, null);
+    }
+
+    /// <summary>读取快捷方式 TargetPath（读失败返回 ""）。</summary>
+    private static string ReadLnkTarget(string lnkPath)
+    {
+        try
         {
-            var exe = Environment.ProcessPath ?? Path.Combine(Paths.BaseDir, "WpsMount.exe");
-            return "\"" + exe + "\" autostart";
+            var shellType = Type.GetTypeFromProgID("WScript.Shell")!;
+            var shell = Activator.CreateInstance(shellType)!;
+            var lnk = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod,
+                null, shell, new object[] { lnkPath })!;
+            return (string)lnk.GetType().InvokeMember("TargetPath",
+                System.Reflection.BindingFlags.GetProperty, null, lnk, null)!;
         }
+        catch { return ""; }
     }
 
-    /// <summary>生成自启脚本内容。VBScript 字符串内引号写成两个引号，且整条命令
-    /// （exe 路径 + autostart 参数）必须位于同一个字符串字面量内——
-    /// 旧版曾把 autostart 拼到引号外，wscript 编译时报 800A0401「语句未结束」开机弹窗。</summary>
-    private static string BuildScript()
-    {
-        var cmd = AutoStartCommand.Replace("\"", "\"\"");
-        return
-            "Set sh = CreateObject(\"WScript.Shell\")\r\n" +
-            "sh.CurrentDirectory = \"" + Paths.BaseDir + "\"\r\n" +
-            "sh.Run \"" + cmd + "\", 0, False\r\n";
-    }
-
-    /// <summary>已安装但脚本内容与当前期望不一致（旧版损坏格式 / exe 位置变化）→ 需要重写。</summary>
-    public static bool NeedsRepair
-    {
-        get
-        {
-            if (!File.Exists(VbsPath)) return false;
-            try
-            {
-                var current = File.ReadAllText(VbsPath, Encoding.GetEncoding("GB18030"));
-                return current.Trim() != BuildScript().Trim();
-            }
-            catch { return true; }
-        }
-    }
-
+    /// <summary>开启开机自启：Startup 直接放 .lnk（Shell 启动，无 wscript 中间进程）。</summary>
     public static string Install()
     {
         Directory.CreateDirectory(StartupDir);
-        File.WriteAllText(VbsPath, BuildScript(), Encoding.GetEncoding("GB18030"));
-        return VbsPath;
+        CreateLnk(LnkPath, ExePath, "autostart", Paths.BaseDir);
+        RemoveLegacyVbs();
+        return LnkPath;
     }
 
-    /// <summary>启动自愈：开机自启已开启但脚本是旧版坏格式（开机弹 800A0401 错误窗、自启不生效）
-    /// 或 exe 路径已变化时，自动重写为当前正确内容。已正确则不动。</summary>
+    /// <summary>启动迁移/自愈：旧 .vbs → 直接 .lnk（开机高峰 wscript + AMSI 脚本扫描会拖慢启动数分钟）；
+    /// .lnk 目标 exe 变化 → 重写。返回是否发生了重写。</summary>
     public static bool RepairIfStale()
     {
         try
         {
-            if (!NeedsRepair) return false;
-            Install();
-            return true;
+            var changed = false;
+            if (File.Exists(VbsPath)) { Install(); changed = true; }   // 迁移（Install 内会删 VBS）
+            if (File.Exists(LnkPath) &&
+                !string.Equals(ReadLnkTarget(LnkPath), ExePath, StringComparison.OrdinalIgnoreCase))
+            {
+                Install();
+                changed = true;
+            }
+            return changed;
         }
         catch { return false; }
     }
 
+    private static void RemoveLegacyVbs()
+    {
+        try { if (File.Exists(VbsPath)) File.Delete(VbsPath); } catch { }
+    }
+
     public static bool Uninstall()
     {
-        if (!File.Exists(VbsPath)) return false;
-        File.Delete(VbsPath);
-        return true;
+        var removed = false;
+        try { if (File.Exists(LnkPath)) { File.Delete(LnkPath); removed = true; } } catch { }
+        RemoveLegacyVbs();
+        return removed;
     }
 }

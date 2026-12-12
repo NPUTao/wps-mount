@@ -14,9 +14,8 @@ namespace WpsMount.Wui
         [STAThread]
         private static int Main(string[] args)
         {
-            // 临时排障日志（部署验证通过后清理）
-            var log = @"F:\WPS Colde Bridge\dist\wui-crash.log";
-            void Trace(string m) { try { System.IO.File.AppendAllText(log, $"[{DateTime.Now:HH:mm:ss.fff}] {m}\n"); } catch { } }
+            // 临时排障日志（部署验证通过后清理）：输出到 App.TraceLog
+            void Trace(string m) => App.TraceLog(m);
 
             Trace("[Main] 进程启动 args=" + string.Join(",", args));
             System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);

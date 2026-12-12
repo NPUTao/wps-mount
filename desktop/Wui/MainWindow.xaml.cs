@@ -69,6 +69,7 @@ namespace WpsMount.Wui
             };
 
             _ = RunOnBootAsync();
+            App.TraceLog("[MainWindow] 构造完成（XAML/导航/托盘）");
         }
 
         /// <summary>开机自启：启动完成后自动挂载全部盘（失败重试 3 次——开机网络可能未就绪）。</summary>
