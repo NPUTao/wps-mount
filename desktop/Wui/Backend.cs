@@ -12,7 +12,19 @@ namespace WpsMount.Wui
     /// 从旧 Avalonia MainWindow 移植的后端操作（登录/服务/挂载/断开）集中于此，供各页面调用。</summary>
     internal static class Backend
     {
-        public static AppConfig Config = AppConfig.Load(Paths.ConfigFile, create: true);
+        /// <summary>配置加载兜底：任何异常（如历史版本遗留的只读目录问题）都回退默认配置，
+        /// 绝不让 TypeInitializationException 冻结整个 UI（表现为"点什么都没反应"）。</summary>
+        private static AppConfig LoadConfigSafe()
+        {
+            try { return AppConfig.Load(Paths.ConfigFile, create: true); }
+            catch (Exception ex)
+            {
+                try { File.AppendAllText(Paths.LogFile, $"[{DateTime.Now:HH:mm:ss}] 配置加载失败（使用默认配置）：{ex.Message}\n"); } catch { }
+                return new AppConfig();
+            }
+        }
+
+        public static AppConfig Config = LoadConfigSafe();
         public static WebDavServer? Server;
         public static IWpsClient? Client;
         public static DavTree? Tree;
@@ -115,7 +127,7 @@ namespace WpsMount.Wui
 
         // ---------------- 登录 ----------------
 
-        public static async Task RunLoginAsync()
+        public static async Task<LoginResult> RunLoginAsync()
         {
             try
             {
@@ -123,12 +135,24 @@ namespace WpsMount.Wui
                 var r = await LoginWizard.RunAsync(Config.Mode);
                 if (r.Ok)
                 {
+                    // 关键修复：登录成功后必须把 Cookie 写进配置文件并重载——
+                    // 之前 SaveAuth 从未被调用，Cookie 只存在于返回值里，丢弃后 UI 仍显示"未登录"，
+                    // 用户感知为"登录没反应"。
+                    try { ConfigStore.SaveAuth(Paths.ConfigFile, r.Cookie, r.UserAgent, r.CompanyId); }
+                    catch (Exception sex) { AppendLog("⚠ Cookie 写入配置失败：" + sex.Message); }
                     ReloadConfig();
-                    AppendLog("✅ 登录成功，Cookie 已保存");
+                    if (string.IsNullOrWhiteSpace(Config.Cookie))
+                        AppendLog("⚠ 配置重载后 Cookie 为空，请检查配置文件：" + Paths.ConfigFile);
+                    AppendLog("✅ 登录成功，Cookie 已保存到 " + Paths.ConfigFile);
                 }
                 else AppendLog("❌ 登录未完成：" + r.Message);
+                return r;
             }
-            catch (Exception ex) { AppendLog("❌ 登录失败：" + ex.Message); }
+            catch (Exception ex)
+            {
+                AppendLog("❌ 登录失败：" + ex.Message);
+                return new LoginResult { Ok = false, Message = ex.Message };
+            }
         }
 
         // ---------------- 挂载 / 断开 ----------------

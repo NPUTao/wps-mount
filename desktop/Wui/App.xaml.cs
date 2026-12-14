@@ -10,19 +10,23 @@ namespace WpsMount.Wui
     /// <summary>主窗口引用（设置页退出按钮 / 托盘等需要跨页面操作窗口）。</summary>
     public static Window? MainWindow;
 
-    /// <summary>临时排障日志（部署验证通过后清理）：启动各阶段时间戳，用于定位开机自启延迟。</summary>
+    /// <summary>排障日志：写到可写目录（失败再退 %TEMP%），不再硬编码盘符。</summary>
     public static void TraceLog(string m)
     {
-        try { File.AppendAllText(@"F:\WPS Colde Bridge\dist\wui-crash.log", $"[{DateTime.Now:HH:mm:ss.fff}] {m}\n"); } catch { }
+        var dir = Path.GetTempPath();
+        try { dir = WpsMount.Paths.DataDir; } catch { }
+        try { File.AppendAllText(Path.Combine(dir, "wui-crash.log"), $"[{DateTime.Now:HH:mm:ss.fff}] {m}\n"); } catch { }
     }
 
     public App()
     {
         UnhandledException += (s, e) =>
         {
+            var dir = Path.GetTempPath();
+            try { dir = WpsMount.Paths.DataDir; } catch { }
             try
             {
-                File.AppendAllText(@"F:\WPS Colde Bridge\dist\wui-crash.log",
+                File.AppendAllText(Path.Combine(dir, "wui-crash.log"),
                     $"[{DateTime.Now:HH:mm:ss}] {e.Message}\n{e.Exception}\n\n");
             }
             catch { }

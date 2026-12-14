@@ -145,6 +145,8 @@ internal sealed class WpsNode
     public bool IsRecycled;      // 位于回收站（$RECYCLE.BIN）中，操作走本地暂存目录
     public string LocalPath = ""; // IsRecycled 时对应的本地真实路径
     public readonly object ReadSync = new object(); // 下载流不可并发读
+    public readonly object WriteSync = new object(); // 本地暂存写入串行化：下载器多线程/多句柄并发写同一文件
+    public int OpenCount;            // 打开该节点的句柄数：最后一个句柄 Cleanup 时才提交上传/删除
     public long GroupId, FileId, ParentId, Size;
     public long Mtime, Ctime;
 
@@ -198,6 +200,45 @@ internal sealed class WpsFileSystem : FileSystemBase
     private readonly string _label;
     private readonly byte[] _sd;
     private long _idSeq;
+
+    // 同一路径共享一个节点（同一 tmp 数据流）：本地磁盘语义。
+    // 第三方下载器（QQ/奶牛快传等）分段并行下载会对同一文件开多个句柄写不同区段，
+    // 之前每个句柄独立 WpsNode + 独立 tmp 文件 → 各写各的、Cleanup 各传各的，内容互相覆盖损坏。
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, WpsNode> _openByPath =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private string NewTmpPath() => Path.Combine(_cfg.CacheRoot, "wpsmount-" + Guid.NewGuid().ToString("N") + ".tmp");
+
+    /// <summary>注册存活节点：已有则复用（引用计数 +1），没有则登记新建的（初始计数 1）。
+    /// fresh 只允许是无资源的壳（未开 tmp 流），竞态失败时直接丢弃。</summary>
+    private WpsNode RegisterOrReuse(string p, WpsNode fresh)
+    {
+        if (_openByPath.TryAdd(p, fresh))
+        {
+            fresh.OpenCount = 1;
+            return fresh;
+        }
+        var live = _openByPath.GetOrAdd(p, fresh)!;
+        Interlocked.Increment(ref live.OpenCount);
+        return live;
+    }
+
+    /// <summary>把云端文件内容下载进本地 tmp（原地修改已有文件 / SetEndOfFile 前物化）。</summary>
+    private void MaterializeToTmp(WpsNode node)
+    {
+        using var fs = new FileStream(node.TmpPath, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20);
+        var size = node.Size;
+        if (size <= 0) return;
+        var buf = new byte[Math.Min(size, 1L << 20)];
+        long offset = 0;
+        while (offset < size)
+        {
+            var filled = DownloadChunk(node, offset, buf);
+            if (filled <= 0) throw new WpsException("物化云端内容失败（下载无数据，offset=" + offset + "）");
+            fs.Write(buf, 0, filled);
+            offset += filled;
+        }
+    }
 
     public WpsFileSystem(AppConfig cfg, IWpsClient client, DavTree tree,
         UploadQueue queue, Action<string> log, string drive, string label = "")
@@ -306,10 +347,12 @@ internal sealed class WpsFileSystem : FileSystemBase
 
     private FileInfo NodeInfo(WpsNode node)
     {
+        long tmpLen;
+        lock (node.WriteSync) tmpLen = node.TmpWrite?.Length ?? 0;
         return new FileInfo
         {
             FileAttributes = (uint)(node.IsDir ? FileAttributes.Directory : FileAttributes.Normal),
-            FileSize = node.IsDir ? 0 : (ulong)Math.Max(node.Size, node.TmpWrite?.Length ?? 0),
+            FileSize = node.IsDir ? 0 : (ulong)Math.Max(node.Size, tmpLen),
             LastWriteTime = UnixToWin(node.Mtime),
             LastAccessTime = UnixToWin(node.Mtime),
             CreationTime = UnixToWin(node.Ctime > 0 ? node.Ctime : node.Mtime),
@@ -395,7 +438,13 @@ internal sealed class WpsFileSystem : FileSystemBase
         }
         if (p == "/") { PFileAttributes |= (uint)FileAttributes.Directory; return STATUS_SUCCESS; }
         var node = ResolveAsync(p).GetAwaiter().GetResult();
-        if (node == null) return STATUS_OBJECT_NAME_NOT_FOUND;
+        if (node == null)
+        {
+            // 云端没有，但可能是正在写入的文件（下载器写中途再开句柄校验/杀软扫描）：
+            // 本地磁盘语义下该文件对系统可见。
+            if (_openByPath.TryGetValue(p, out var openN) && !openN.IsDir && openN.Dirty) return STATUS_SUCCESS;
+            return STATUS_OBJECT_NAME_NOT_FOUND;
+        }
         PFileAttributes = (uint)(node.IsDir ? FileAttributes.Directory : FileAttributes.Normal);
         return STATUS_SUCCESS;
     }
@@ -440,9 +489,26 @@ internal sealed class WpsFileSystem : FileSystemBase
         var d = ResolveAsync(p).GetAwaiter().GetResult();
         if (d == null)
         {
+            // 云端没有此文件。但若同路径存在存活节点（正在写入），直接复用——
+            // 之前这里返回 NOT_FOUND，下载器/杀软/预览在写中途开第二个句柄就"文件不存在"失败。
+            if (_openByPath.TryGetValue(p, out var openN) && !openN.IsDir)
+            {
+                Interlocked.Increment(ref openN.OpenCount);
+                FileNode = openN;
+                FileInfo = NodeInfo(openN);
+                return STATUS_SUCCESS;
+            }
             // "文件不存在"是文件系统的正常应答：Explorer 常以 Open 探测存在性，
             // 旧窗口的过期条目也会触发——不记录，避免正常噪音刷屏误导排查。
             return STATUS_OBJECT_NAME_NOT_FOUND;
+        }
+        // 云端有此文件，但本地已有存活节点（正在写/刚写完未提交）：本地数据优先
+        if (!d.IsDir && _openByPath.TryGetValue(p, out var liveN))
+        {
+            Interlocked.Increment(ref liveN.OpenCount);
+            FileNode = liveN;
+            FileInfo = NodeInfo(liveN);
+            return STATUS_SUCCESS;
         }
         var node = NewNode(d, p);
         if (d.IsDir)
@@ -451,10 +517,20 @@ internal sealed class WpsFileSystem : FileSystemBase
             FileInfo = NodeInfo(node);
             return STATUS_SUCCESS;
         }
-        // 上传中的文件直接读本地暂存
-        node.TmpPath = _tree.GetPendingTmp(d.GroupId, d.ParentId, d.Name) ?? "";
-        FileNode = node;
-        FileInfo = NodeInfo(node);
+        // 上传中的文件直接读本地暂存；写意图接管前先等该上传完成
+        // （防 worker 读完删 tmp 与写入竞争；读句柄不等待，读与 worker 的 FileShare.Read 兼容）
+        var wantsWrite = (GrantedAccess & 0x00000002) != 0 || (GrantedAccess & 0x40000000) != 0; // FILE_WRITE_DATA / GENERIC_WRITE
+        var pendTmp = _tree.GetPendingTmp(d.GroupId, d.ParentId, d.Name);
+        if (pendTmp != null && wantsWrite)
+        {
+            try { _queue.WaitPendingAsync(d.GroupId, d.ParentId, d.Name).GetAwaiter().GetResult(); } catch { }
+            pendTmp = _tree.GetPendingTmp(d.GroupId, d.ParentId, d.Name);
+        }
+        node.TmpPath = pendTmp ?? "";
+        // 注册共享节点：同路径后续句柄复用同一数据流（竞态时复用先到者，丢弃 fresh 壳）
+        var kept = RegisterOrReuse(p, node);
+        FileNode = kept;
+        FileInfo = NodeInfo(kept);
         return STATUS_SUCCESS;
     }
 
@@ -530,6 +606,33 @@ internal sealed class WpsFileSystem : FileSystemBase
         if (parentNode.IsVirtualRoot) return STATUS_ACCESS_DENIED;
         var name2 = NameOf(p);
         var exist = _tree.ResolveAsync(p).GetAwaiter().GetResult();
+        if (exist != null && !exist.IsDir && disposition == 2 /*CREATE*/) return STATUS_OBJECT_NAME_COLLISION;
+
+        // 同路径已有存活节点（下载器分段并行下载 = 多句柄写同一文件）：复用同一数据流
+        if (_openByPath.TryGetValue(p, out var live))
+        {
+            if (disposition == 2 /*CREATE*/) return STATUS_OBJECT_NAME_COLLISION;
+            if (disposition >= 4 /*OVERWRITE / OVERWRITE_IF / SUPERSEDE*/)
+            {
+                // 覆盖语义：截断本地数据流；云端有旧文件则上传时覆盖
+                if (exist != null && !exist.IsDir && exist.FileId > 0) live.OverwriteFileId = exist.FileId;
+                lock (live.WriteSync)
+                {
+                    if (live.TmpWrite != null) live.TmpWrite.SetLength(0);
+                    else
+                    {
+                        if (live.TmpPath.Length == 0) live.TmpPath = NewTmpPath();
+                        live.TmpWrite = new FileStream(live.TmpPath, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20);
+                    }
+                    live.Size = 0;
+                    live.Dirty = true;
+                }
+            }
+            Interlocked.Increment(ref live.OpenCount);
+            FileNode = live;
+            FileInfo = NodeInfo(live);
+            return STATUS_SUCCESS;
+        }
 
         var node2 = new WpsNode
         {
@@ -539,18 +642,26 @@ internal sealed class WpsFileSystem : FileSystemBase
             Name = name2,
             Mtime = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
         };
-        if (exist != null && !exist.IsDir)
+        if (exist != null && !exist.IsDir && exist.FileId > 0)
         {
-            if (disposition == 2 /*CREATE*/) return STATUS_OBJECT_NAME_COLLISION;
+            // 覆盖云端已有文件；pending 条目是负 id，不能当覆盖目标
             node2.OverwriteFileId = exist.FileId;
             node2.Size = 0;
         }
+        // 先注册共享节点再开 tmp 流（注册竞态失败时 fresh 壳可安全丢弃）
+        var kept = RegisterOrReuse(p, node2);
+        if (kept != node2)
+        {
+            FileNode = kept;
+            FileInfo = NodeInfo(kept);
+            return STATUS_SUCCESS;
+        }
         // 打开本地暂存文件供 Write
-        node2.TmpPath = Path.Combine(_cfg.CacheRoot, "wpsmount-" + Guid.NewGuid().ToString("N") + ".tmp");
-        node2.TmpWrite = new FileStream(node2.TmpPath, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20);
-        node2.Dirty = true;
-        FileNode = node2;
-        FileInfo = NodeInfo(node2);
+        kept.TmpPath = NewTmpPath();
+        kept.TmpWrite = new FileStream(kept.TmpPath, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20);
+        kept.Dirty = true;
+        FileNode = kept;
+        FileInfo = NodeInfo(kept);
         return STATUS_SUCCESS;
     }
 
@@ -560,14 +671,20 @@ internal sealed class WpsFileSystem : FileSystemBase
         FileInfo = default;
         var node = (WpsNode)FileNode;
         if (node.IsDir) return STATUS_ACCESS_DENIED;
-        // 已在 Create 里建好暂存文件（disposition OVERWRITE_IF）；OVERWRITE 也走这里
-        if (node.TmpWrite == null)
+        lock (node.WriteSync)
         {
-            node.TmpPath = Path.Combine(_cfg.CacheRoot, "wpsmount-" + Guid.NewGuid().ToString("N") + ".tmp");
-            node.TmpWrite = new FileStream(node.TmpPath, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20);
+            // 已在 Create 里建好暂存文件（disposition OVERWRITE_IF）；FILE_OVERWRITE 回调也走这里
+            if (node.TmpWrite == null)
+            {
+                node.TmpPath = NewTmpPath();
+                node.TmpWrite = new FileStream(node.TmpPath, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20);
+            }
+            node.TmpWrite.SetLength(0);
             node.Dirty = true;
+            node.Size = 0;
+            // FILE_OVERWRITE 打开的是云端已有文件：上传时必须覆盖它而不是新建（否则云端出现重名副本）
+            if (node.FileId > 0 && node.OverwriteFileId is null or 0) node.OverwriteFileId = node.FileId;
         }
-        node.TmpWrite.SetLength(0);
         FileInfo = NodeInfo(node);
         return STATUS_SUCCESS;
     }
@@ -583,17 +700,21 @@ internal sealed class WpsFileSystem : FileSystemBase
 
         try
         {
-            // 1) 本地暂存（上传中/刚写完）优先
+            // 1) 本地暂存（上传中/刚写完）优先——与 Write 互斥（共享节点可能正被另一句柄写）
             if (node.Dirty && node.TmpWrite != null)
             {
-                var len = node.TmpWrite.Length;
-                if (Offset >= (ulong)len) { PBytesTransferred = 0; return STATUS_END_OF_FILE; }
-                var buf = new byte[Length];
-                node.TmpWrite.Position = (long)Offset;
-                var n = node.TmpWrite.Read(buf, 0, (int)Math.Min(Length, len - (long)Offset));
-                Marshal.Copy(buf, 0, Buffer, n);
-                PBytesTransferred = (uint)n;
-                return STATUS_SUCCESS;
+                lock (node.WriteSync)
+                {
+                    if (node.TmpWrite == null) return STATUS_END_OF_FILE;
+                    var len = node.TmpWrite.Length;
+                    if (Offset >= (ulong)len) { PBytesTransferred = 0; return STATUS_END_OF_FILE; }
+                    var buf = new byte[Length];
+                    node.TmpWrite.Position = (long)Offset;
+                    var n = node.TmpWrite.Read(buf, 0, (int)Math.Min(Length, len - (long)Offset));
+                    Marshal.Copy(buf, 0, Buffer, n);
+                    PBytesTransferred = (uint)n;
+                    return STATUS_SUCCESS;
+                }
             }
             if (!node.Dirty && node.TmpPath.Length > 0 && File.Exists(node.TmpPath))
             {
@@ -790,35 +911,60 @@ internal sealed class WpsFileSystem : FileSystemBase
         FileInfo = default;
         var node = (WpsNode)FileNode;
         if (node.IsDir) return STATUS_ACCESS_DENIED;
-        if (node.IsRecycled)
-        {
-            // 回收站内文件：写本地暂存文件
-            if (node.TmpWrite == null)
-                node.TmpWrite = new FileStream(node.LocalPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read, 1 << 20);
-        }
-        else if (node.TmpWrite == null)
-        {
-            node.TmpPath = Path.Combine(_cfg.CacheRoot, "wpsmount-" + Guid.NewGuid().ToString("N") + ".tmp");
-            node.TmpWrite = new FileStream(node.TmpPath, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20);
-            node.Dirty = true;
-        }
         var buf = new byte[Length];
         Marshal.Copy(Buffer, buf, 0, (int)Length);
-        if (WriteToEndOfFile) node.TmpWrite.Seek(0, SeekOrigin.End);
-        else node.TmpWrite.Seek((long)Offset, SeekOrigin.Begin);
-        node.TmpWrite.Write(buf, 0, (int)Length);
-        node.TmpWrite.Flush();
-        if (!node.IsRecycled) node.Dirty = true;
-        PBytesTransferred = Length;
-        FileInfo = NodeInfo(node);
-        return STATUS_SUCCESS;
+        try
+        {
+            lock (node.WriteSync)
+            {
+                if (node.IsRecycled)
+                {
+                    // 回收站内文件：写本地暂存文件
+                    if (node.TmpWrite == null)
+                        node.TmpWrite = new FileStream(node.LocalPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read, 1 << 20);
+                }
+                else if (node.TmpWrite == null)
+                {
+                    // 已有暂存内容（pending 上传残留/写中途再开句柄）：沿用不截断——
+                    // 之前 FileMode.Create 会把已有数据清零，分段下载器第二段写就把第一段毁了
+                    if (node.TmpPath.Length > 0 && File.Exists(node.TmpPath))
+                        node.TmpWrite = new FileStream(node.TmpPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read, 1 << 20);
+                    else if (node.FileId > 0)
+                    {
+                        // 原地修改云端已有文件：先物化云端内容（本地磁盘语义：改的是原文件）
+                        node.TmpPath = NewTmpPath();
+                        MaterializeToTmp(node);
+                        node.TmpWrite = new FileStream(node.TmpPath, FileMode.Open, FileAccess.ReadWrite, FileShare.Read, 1 << 20);
+                    }
+                    else
+                    {
+                        node.TmpPath = NewTmpPath();
+                        node.TmpWrite = new FileStream(node.TmpPath, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20);
+                    }
+                    node.Dirty = true;
+                }
+                if (WriteToEndOfFile) node.TmpWrite.Seek(0, SeekOrigin.End);
+                else node.TmpWrite.Seek((long)Offset, SeekOrigin.Begin);
+                node.TmpWrite.Write(buf, 0, (int)Length);
+                node.TmpWrite.Flush();
+                if (!node.IsRecycled) node.Dirty = true;
+                PBytesTransferred = Length;
+            }
+            FileInfo = NodeInfo(node);
+            return STATUS_SUCCESS;
+        }
+        catch (Exception ex)
+        {
+            _log("⚠ 写入失败 " + node.Path + "：" + ex.Message);
+            return STATUS_ACCESS_DENIED;
+        }
     }
 
     public override Int32 Flush(Object FileNode, Object Context, out FileInfo FileInfo)
     {
         FileInfo = default;
         var node = (WpsNode)FileNode;
-        node.TmpWrite?.Flush();
+        lock (node.WriteSync) node.TmpWrite?.Flush();
         FileInfo = NodeInfo(node);
         return STATUS_SUCCESS;
     }
@@ -854,14 +1000,58 @@ internal sealed class WpsFileSystem : FileSystemBase
     {
         FileInfo = default;
         var node = (WpsNode)FileNode;
-        if (node.TmpWrite != null)
+        try
         {
-            node.TmpWrite.SetLength((long)NewSize);
-            node.Dirty = true;
+            lock (node.WriteSync)
+            {
+                if (SetAllocationSize)
+                {
+                    // 预分配（SetAllocationInfo）：不改 EOF/内容——本地盘语义。
+                    // 若同步扩展 tmp 长度，取消的下载会留下"全零尾巴"被当真实内容上传，文件损坏。
+                }
+                else if (node.TmpWrite != null)
+                {
+                    // SetEndOfFile：已有本地数据流，直接调整（扩展部分读出为零，同本地盘）
+                    node.TmpWrite.SetLength((long)NewSize);
+                    node.Dirty = true;
+                    node.Size = (long)NewSize;
+                }
+                else if (node.TmpPath.Length > 0 && File.Exists(node.TmpPath))
+                {
+                    // 接管已有暂存（pending 残留）：调整其长度
+                    using var fs = new FileStream(node.TmpPath, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+                    fs.SetLength((long)NewSize);
+                    node.Dirty = true;
+                    node.Size = (long)NewSize;
+                }
+                else if (node.FileId > 0)
+                {
+                    // 改云端已有文件的 EOF：先物化内容再截断/扩展（罕见路径）
+                    node.TmpPath = NewTmpPath();
+                    MaterializeToTmp(node);
+                    using var fs = new FileStream(node.TmpPath, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+                    fs.SetLength((long)NewSize);
+                    node.Dirty = true;
+                    node.Size = (long)NewSize;
+                }
+                else
+                {
+                    // 尚无数据的本地新文件：置 EOF（内容全零）
+                    if (node.TmpPath.Length == 0) node.TmpPath = NewTmpPath();
+                    using var fs = new FileStream(node.TmpPath, FileMode.Create, FileAccess.ReadWrite, FileShare.Read);
+                    fs.SetLength((long)NewSize);
+                    node.Dirty = true;
+                    node.Size = (long)NewSize;
+                }
+            }
+            FileInfo = NodeInfo(node);
+            return STATUS_SUCCESS;
         }
-        node.Size = (long)NewSize;
-        FileInfo = NodeInfo(node);
-        return STATUS_SUCCESS;
+        catch (Exception ex)
+        {
+            _log("⚠ 设置文件大小失败 " + node.Path + "：" + ex.Message);
+            return STATUS_ACCESS_DENIED;
+        }
     }
 
     // ---------------- delete/rename ----------------
@@ -1011,6 +1201,12 @@ internal sealed class WpsFileSystem : FileSystemBase
             node.GroupId = gid;
             node.ParentId = pid;
             node.Name = name;
+            // 同步共享节点表：改名/移动后 key 变化（否则旧 key 泄漏，后续 Open 命中过期节点）
+            if (_openByPath.TryGetValue(srcPath, out var regN) && ReferenceEquals(regN, node))
+            {
+                _openByPath.TryRemove(srcPath, out _);
+                _openByPath[dst] = node;
+            }
             // 关键：重新解析拿新 FileId（否则之后删除/读写会用 0 号 id 而失败）
             var freshDst = _tree.ResolveAsync(dst).GetAwaiter().GetResult();
             if (freshDst != null)
@@ -1187,6 +1383,11 @@ internal sealed class WpsFileSystem : FileSystemBase
             try { node.TmpWrite?.Dispose(); node.TmpWrite = null; } catch { }
             return;
         }
+        // 引用计数：还有其他句柄在用（分段下载多句柄/并发写）时不提交上传/删除——
+        // 之前每个句柄 Cleanup 都触发一次提交，第一段刚写完就把半截文件传上去了
+        if (!node.IsDir && Interlocked.Decrement(ref node.OpenCount) != 0) return;
+        _openByPath.TryRemove(node.Path, out _);
+
         const UInt32 CleanupDelete = 0x1;
         // 只看 WinFsp 的 Delete 标志（权威信号）：Explorer 删除文件时用 FILE_DELETE_ON_CLOSE
         // 打开句柄，WinFsp 不会调用 SetDelete，DeleteMarked 恒为 false——
@@ -1247,10 +1448,15 @@ internal sealed class WpsFileSystem : FileSystemBase
         if (node.IsDir) return; // 目录不参与下面的"修改回写"逻辑
 
         // 最后一个句柄关闭且有修改 → 入后台上传队列（立即返回，不阻塞 Explorer）
-        if (node.Dirty && node.TmpWrite != null)
+        // tmp 就绪判定包含"仅 SetFileSize 物化过"的情况（TmpWrite 为 null 但 tmp 文件已存在）
+        var tmpReady = node.TmpWrite != null || (node.TmpPath.Length > 0 && File.Exists(node.TmpPath));
+        if (node.Dirty && tmpReady)
         {
-            node.TmpWrite.Dispose();
-            node.TmpWrite = null;
+            lock (node.WriteSync)
+            {
+                node.TmpWrite?.Dispose();
+                node.TmpWrite = null;
+            }
             try
             {
                 var hashes = ComputeHashes(node.TmpPath);
@@ -1282,6 +1488,8 @@ internal sealed class WpsFileSystem : FileSystemBase
         var node = (WpsNode)FileNode;
         try
         {
+            // 共享节点：还有句柄未走完 Cleanup（另一句柄可能还在写 tmp）时不释放
+            if (Volatile.Read(ref node.OpenCount) > 0) return;
             // 释放预读缓冲（单文件可达 16MB）：最后一个句柄关闭即归还，
             // 否则看过的每个大视频都常驻内存（DavTree 缓存的 node 会一直引用它）。
             node.Buf = null;

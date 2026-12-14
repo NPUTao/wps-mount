@@ -28,10 +28,15 @@
 
 **方式一（推荐，无需编译）**：从 [Releases](https://github.com/NPUTao/wps-mount/releases) 下载安装包：
 
-- **`WpsMount-v2.2.0-Setup.exe`（传统安装向导）**：双击 → 下一步 → 下一步 → 完成。自动安装到 `Program Files\WpsMount`，可选桌面快捷方式、开机自动挂载；内置 WinFsp 检测（未装会引导到官方下载页）
-- **`WpsMount-v2.2.0-win-x64.zip`（绿色版）**：解压即用
+- **`WpsMount-v2.2.1-Setup.exe`（传统安装向导）**：双击 → 下一步 → 下一步 → 完成。自动安装到 `Program Files\WpsMount`，可选桌面快捷方式、开机自动挂载；内置 WinFsp 检测（未装会引导到官方下载页）
+- **`WpsMount-v2.2.1-win-x64.zip`（绿色版）**：解压即用
 
 安装完成后运行 `WpsMount.exe`，首次自动弹浏览器登录 WPS。
+
+### v2.2.1 修复
+
+- **登录无反应**：登录成功后 Cookie 未持久化（`SaveAuth` 从未被调用）已修复；配置/日志改存可写目录（exe 目录不可写时自动迁移到 `%APPDATA%\WpsMount`，解决安装到 Program Files 后普通用户无权限导致 UI 全部无响应）；浏览器探测扩展注册表 App Paths 与用户级 Edge；登录结果主页弹窗可见反馈
+- **第三方下载器兼容**：QQ/奶牛快传等分段并行下载工具直接往挂载盘写文件不再报错——同一路径多句柄共享同一数据流、写入串行化、最后句柄关闭才提交上传；写中途再次打开文件可见；预分配（SetAllocationInfo）不再伪造 EOF
 
 **方式二（源码运行）**：
 1. 安装 [VS 2022 Build Tools](https://visualstudio.microsoft.com/zh-hans/downloads/)（需含 MSBuild——WinUI PRI 任务依赖）与 [WinFsp](https://winfsp.dev/)（本地磁盘模式需要）
@@ -50,7 +55,6 @@ powershell -File upgrade.ps1          # 编译 → 部署到运行目录 → 重
 ```
 
 - 依赖：VS 2022 Build Tools（含 MSBuild）+ .NET 8 SDK；打包安装器另需 [Inno Setup 6](https://jrsoftware.org/isinfo.php)
-- 自测：`dist-net\WpsMount.exe selftest`（33 项协议/挂载测试）
 
 ## 目录结构
 

@@ -24,10 +24,37 @@ public static class LoginWizard
     [
         "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe",
         "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe",
+        "%LocalAppData%\\Microsoft\\Edge\\Application\\msedge.exe",
         "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe",
         "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe",
         "%LocalAppData%\\Google\\Chrome\\Application\\chrome.exe",
     ];
+
+    /// <summary>注册表 App Paths 兜底（覆盖绿色版/自定义路径安装的 Edge/Chrome）。</summary>
+    private static string? FindBrowserInRegistry()
+    {
+        var keys = new[]
+        {
+            @"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe",
+            @"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe",
+            @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe",
+            @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe",
+        };
+        foreach (var root in new[] { Microsoft.Win32.Registry.LocalMachine, Microsoft.Win32.Registry.CurrentUser })
+            foreach (var k in keys)
+                try
+                {
+                    using var key = root.OpenSubKey(k);
+                    var v = key?.GetValue(null) as string;
+                    if (!string.IsNullOrWhiteSpace(v))
+                    {
+                        var path = Environment.ExpandEnvironmentVariables(v.Trim('"'));
+                        if (File.Exists(path)) return path;
+                    }
+                }
+                catch { }
+        return null;
+    }
 
     public static string? FindBrowser(string? explicitPath = null)
     {
@@ -37,7 +64,7 @@ public static class LoginWizard
             var p = Environment.ExpandEnvironmentVariables(pattern);
             if (File.Exists(p)) return p;
         }
-        return null;
+        return FindBrowserInRegistry();
     }
 
     public static string LoginUrl(string mode) => mode == "personal" ? "https://www.kdocs.cn/" : "https://365.kdocs.cn/";

@@ -76,8 +76,29 @@ namespace WpsMount.Wui.Pages
             if (_busy) return;
             Backend.AppendLog("点击【登录】：开始登录流程……");
             SetBusy(true);
-            await Backend.RunLoginAsync();
+            var r = await Backend.RunLoginAsync();
             RefreshUi();
+            SetBusy(false);
+            await ShowLoginResultDialogAsync(r);
+        }
+
+        /// <summary>登录结果弹窗：成功/失败都在主页给可见反馈，不再只进【运行日志】页。</summary>
+        private async Task ShowLoginResultDialogAsync(LoginResult r)
+        {
+            try
+            {
+                var dlg = new ContentDialog
+                {
+                    Title = r.Ok ? "✅ 登录成功" : "❌ 登录未完成",
+                    Content = r.Ok
+                        ? "Cookie 已保存，可以【一键挂载】了。"
+                        : (string.IsNullOrWhiteSpace(r.Message) ? "原因未知，请到【运行日志】页查看详情。" : r.Message),
+                    CloseButtonText = "知道了",
+                    XamlRoot = (App.MainWindow?.Content as FrameworkElement)?.XamlRoot,
+                };
+                await dlg.ShowAsync();
+            }
+            catch { }
         }
 
         public void BtnStart_Click(object sender, RoutedEventArgs e)

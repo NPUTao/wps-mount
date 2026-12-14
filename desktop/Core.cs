@@ -9,9 +9,56 @@ namespace WpsMount;
 
 public static class Paths
 {
+    private static string? _dataDir;
+
+    /// <summary>
+    /// 可写数据目录（config.toml / log.txt 存放处）。
+    /// exe 目录存在 config.toml 且可写 → 沿用（绿色版行为不变）；
+    /// 否则（如安装到 Program Files 后普通用户运行，无写权限）→ %APPDATA%\WpsMount，
+    /// 并把 exe 目录的旧 config.toml 迁移过来，登录态不丢。
+    /// </summary>
+    public static string DataDir
+    {
+        get
+        {
+            if (_dataDir != null) return _dataDir;
+            var exeDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
+            var exeCfg = Path.Combine(exeDir, "config.toml");
+            if (CanWrite(exeDir))
+            {
+                _dataDir = exeDir;
+                return _dataDir;
+            }
+            var appData = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WpsMount");
+            try
+            {
+                Directory.CreateDirectory(appData);
+                // 迁移旧配置（含 Cookie/挂载清单），只拷贝不删除（exe 目录可能被别的角色使用）
+                if (File.Exists(exeCfg) && !File.Exists(Path.Combine(appData, "config.toml")))
+                    File.Copy(exeCfg, Path.Combine(appData, "config.toml"));
+            }
+            catch { appData = Path.GetTempPath(); }
+            _dataDir = appData;
+            return _dataDir;
+        }
+    }
+
+    private static bool CanWrite(string dir)
+    {
+        try
+        {
+            var probe = Path.Combine(dir, ".wpsmount-write-test");
+            File.WriteAllText(probe, "");
+            File.Delete(probe);
+            return true;
+        }
+        catch { return false; }
+    }
+
     public static string BaseDir => AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
-    public static string ConfigFile => Path.Combine(BaseDir, "config.toml");
-    public static string LogFile => Path.Combine(BaseDir, "log.txt");
+    public static string ConfigFile => Path.Combine(DataDir, "config.toml");
+    public static string LogFile => Path.Combine(DataDir, "log.txt");
 }
 
 public sealed class AppConfig
