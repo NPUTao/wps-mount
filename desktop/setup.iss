@@ -3,7 +3,7 @@
 ; 流程：欢迎 → WinFsp 检测 → 目录 → 附加任务（桌面快捷方式/开机自启）→ 安装 → 完成
 
 #ifndef AppVersion
-#define AppVersion "2.2.1"
+#define AppVersion "2.2.2"
 #endif
 
 #define MyAppName "WPS 网盘挂载"

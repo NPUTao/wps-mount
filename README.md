@@ -28,15 +28,20 @@
 
 **方式一（推荐，无需编译）**：从 [Releases](https://github.com/NPUTao/wps-mount/releases) 下载安装包：
 
-- **`WpsMount-v2.2.1-Setup.exe`（传统安装向导）**：双击 → 下一步 → 下一步 → 完成。自动安装到 `Program Files\WpsMount`，可选桌面快捷方式、开机自动挂载；内置 WinFsp 检测（未装会引导到官方下载页）
-- **`WpsMount-v2.2.1-win-x64.zip`（绿色版）**：解压即用
+- **`WpsMount-v2.2.2-Setup.exe`（传统安装向导）**：双击 → 下一步 → 下一步 → 完成。自动安装到 `Program Files\WpsMount`，可选桌面快捷方式、开机自动挂载；内置 WinFsp 检测（未装会引导到官方下载页）
+- **`WpsMount-v2.2.2-win-x64.zip`（绿色版）**：解压即用
 
 安装完成后运行 `WpsMount.exe`，首次自动弹浏览器登录 WPS。
 
-### v2.2.1 修复
+### v2.2.1 / v2.2.2 修复
 
 - **登录无反应**：登录成功后 Cookie 未持久化（`SaveAuth` 从未被调用）已修复；配置/日志改存可写目录（exe 目录不可写时自动迁移到 `%APPDATA%\WpsMount`，解决安装到 Program Files 后普通用户无权限导致 UI 全部无响应）；浏览器探测扩展注册表 App Paths 与用户级 Edge；登录结果主页弹窗可见反馈
-- **第三方下载器兼容**：QQ/奶牛快传等分段并行下载工具直接往挂载盘写文件不再报错——同一路径多句柄共享同一数据流、写入串行化、最后句柄关闭才提交上传；写中途再次打开文件可见；预分配（SetAllocationInfo）不再伪造 EOF
+- **第三方下载器兼容**（QQ/奶牛快传等直接下载到云盘不再报错）：
+  - 同一路径多句柄共享同一数据流，写入串行化，最后句柄关闭才提交上传
+  - **写完可读回校验**：本地暂存流改为 ReadWrite 打开（此前 Write-only，下载器写后读回 hash/大小必失败——批量下载失败的直接原因之一）
+  - **并发解析合并（singleflight）**：下载器并发创建几十个文件时 groups/目录列表只发一次云端请求，不再触发 WPS 限流导致整批失败
+  - **回调异常兜底**：Create/Open/GetSecurityByName 等网络异常不再裸抛（WinFsp 内部错误且无日志），统一返回可重试错误码并记日志，失败原因可见
+  - 写中途再次打开文件可见；预分配（SetAllocationInfo）不再伪造 EOF
 
 **方式二（源码运行）**：
 1. 安装 [VS 2022 Build Tools](https://visualstudio.microsoft.com/zh-hans/downloads/)（需含 MSBuild——WinUI PRI 任务依赖）与 [WinFsp](https://winfsp.dev/)（本地磁盘模式需要）

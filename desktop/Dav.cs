@@ -128,33 +128,51 @@ public sealed class DavTree
 
     private async Task EnsureGroupsAsync(bool force = false)
     {
-        List<WpsGroup> groups;
-        Dictionary<string, WpsGroup> mapping;
+        Task flight;
         lock (_lock)
         {
             var now = Environment.TickCount64 / 1000.0;
             if (!force && _groups.Count > 0 && now - _groupsTs <= Math.Max(_ttl * 10, 60)) return;
+            // singleflight：并发解析（第三方下载器同时创建几十个文件）合并为一次拉取——
+            // ListGroupsAsync 本身是 3-4 个云端调用，37 个并发 Create 不合并就是上百请求风暴，
+            // 触发 WPS 限流后 Create 回调抛异常 → 下载器整批失败。
+            if (_groupsFlight != null) flight = _groupsFlight;
+            else { flight = FetchGroupsAsync(); _groupsFlight = flight; }
         }
-        groups = await _client.ListGroupsAsync();
-        mapping = [];
-        foreach (var g in groups)
+        await flight;
+    }
+
+    private Task? _groupsFlight;
+
+    private async Task FetchGroupsAsync()
+    {
+        try
         {
-            var baseName = Sanitize(g.Name);
-            if (string.IsNullOrEmpty(baseName)) baseName = "group-" + g.GroupId;
-            var name = baseName;
-            if (mapping.ContainsKey(name)) name = baseName + " (" + g.GroupId + ")";
-            var i = 2;
-            while (mapping.ContainsKey(name)) name = baseName + " (" + g.GroupId + ")-" + i++;
-            mapping[name] = g;
+            var groups = await _client.ListGroupsAsync();
+            var mapping = new Dictionary<string, WpsGroup>();
+            foreach (var g in groups)
+            {
+                var baseName = Sanitize(g.Name);
+                if (string.IsNullOrEmpty(baseName)) baseName = "group-" + g.GroupId;
+                var name = baseName;
+                if (mapping.ContainsKey(name)) name = baseName + " (" + g.GroupId + ")";
+                var i = 2;
+                while (mapping.ContainsKey(name)) name = baseName + " (" + g.GroupId + ")-" + i++;
+                mapping[name] = g;
+            }
+            lock (_lock)
+            {
+                _groups = groups;
+                _dirNames = mapping;
+                _groupsTs = Environment.TickCount64 / 1000.0;
+                SelectRoot();
+            }
+            await ResolveRootFolderAsync();
         }
-        lock (_lock)
+        finally
         {
-            _groups = groups;
-            _dirNames = mapping;
-            _groupsTs = Environment.TickCount64 / 1000.0;
-            SelectRoot();
+            lock (_lock) _groupsFlight = null;
         }
-        await ResolveRootFolderAsync();
     }
 
     /// <summary>单根模式下，若根请求含子目录（如 2026电信大家庭/8班），逐层定位根目录 id；
@@ -248,17 +266,36 @@ public sealed class DavTree
         _rootName = _rootFolderParts.Count > 0 ? _rootFolderParts[^1] : chosen.Name;
     }
 
-    public async Task<List<FileInfoDto>> ListDirAsync(long groupId, long parentId, bool force = false)
+    // 同目录并发拉取合并：QQ/奶牛快传等并发创建/解析几十个同目录文件时，
+    // 只发一次云端列表请求，其余等待同一结果（防止请求风暴触发 WPS 限流）
+    private readonly Dictionary<(long, long), Task<List<FileInfoDto>>> _dirFlights = new();
+
+    public Task<List<FileInfoDto>> ListDirAsync(long groupId, long parentId, bool force = false)
     {
         lock (_lock)
         {
             if (!force && _cache.TryGetValue((groupId, parentId), out var hit) &&
                 Environment.TickCount64 / 1000.0 - hit.Ts <= _ttl)
-                return FilterTombstoned(MergePending(groupId, parentId, hit.Entries));
+                return Task.FromResult(FilterTombstoned(MergePending(groupId, parentId, hit.Entries)));
+            if (_dirFlights.TryGetValue((groupId, parentId), out var flight)) return flight;
+            flight = FetchDirAsync(groupId, parentId);
+            _dirFlights[(groupId, parentId)] = flight;
+            return flight;
         }
-        var entries = await _client.ListDirAsync(groupId, parentId);
-        lock (_lock) _cache[(groupId, parentId)] = (Environment.TickCount64 / 1000.0, entries);
-        return FilterTombstoned(MergePending(groupId, parentId, entries));
+    }
+
+    private async Task<List<FileInfoDto>> FetchDirAsync(long groupId, long parentId)
+    {
+        try
+        {
+            var entries = await _client.ListDirAsync(groupId, parentId);
+            lock (_lock) _cache[(groupId, parentId)] = (Environment.TickCount64 / 1000.0, entries);
+            return FilterTombstoned(MergePending(groupId, parentId, entries));
+        }
+        finally
+        {
+            lock (_lock) _dirFlights.Remove((groupId, parentId));
+        }
     }
 
     /// <summary>注册一个正在后台上传的文件（目录列表会立即看到它）。</summary>

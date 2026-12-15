@@ -104,7 +104,8 @@ public static class WinFspMount
             // 内核级调试日志：记录每个 IO 操作与 NTSTATUS，定位"操作未到达用户态回调"类问题
             try
             {
-                Fsp.FileSystemHost.SetDebugLogFile(Path.Combine(Paths.BaseDir, "winfsp-debug.log"));
+                // 用可写目录（安装到 Program Files 时 exe 目录只读）
+                Fsp.FileSystemHost.SetDebugLogFile(Path.Combine(Paths.DataDir, "winfsp-debug.log"));
             }
             catch { }
             var pre = host.Preflight(mp);
@@ -180,6 +181,7 @@ internal sealed class WpsFileSystem : FileSystemBase
     private const int STATUS_OBJECT_NAME_COLLISION = unchecked((int)0xC0000035);
     private const int STATUS_ACCESS_DENIED = unchecked((int)0xC0000022);
     private const int STATUS_INVALID_PARAMETER = unchecked((int)0xC000000D);
+    private const int STATUS_DATA_ERROR = unchecked((int)0xC000003E);   // {Data Error}——网络/云端异常时的可重试错误
     private const int STATUS_NOT_A_DIRECTORY = unchecked((int)0xC0000103);
     private const int STATUS_IO_TIMEOUT = unchecked((int)0xC00000B5);
 
@@ -226,7 +228,7 @@ internal sealed class WpsFileSystem : FileSystemBase
     /// <summary>把云端文件内容下载进本地 tmp（原地修改已有文件 / SetEndOfFile 前物化）。</summary>
     private void MaterializeToTmp(WpsNode node)
     {
-        using var fs = new FileStream(node.TmpPath, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20);
+        using var fs = new FileStream(node.TmpPath, FileMode.Create, FileAccess.ReadWrite, FileShare.Read, 1 << 20);
         var size = node.Size;
         if (size <= 0) return;
         var buf = new byte[Math.Min(size, 1L << 20)];
@@ -427,26 +429,36 @@ internal sealed class WpsFileSystem : FileSystemBase
     {
         PFileAttributes = (uint)FileAttributes.Normal;
         SecurityDescriptor = _sd;
-        var p = Norm(FileName);
-        // 回收站内容：按本地暂存判断存在性
-        if (IsRecyclePath(p))
+        try
         {
-            var lp = RecycleLocalPath(p);
-            if (Directory.Exists(lp)) { PFileAttributes = (uint)FileAttributes.Directory; return STATUS_SUCCESS; }
-            if (File.Exists(lp)) return STATUS_SUCCESS;
-            return STATUS_OBJECT_NAME_NOT_FOUND;
+            var p = Norm(FileName);
+            // 回收站内容：按本地暂存判断存在性
+            if (IsRecyclePath(p))
+            {
+                var lp = RecycleLocalPath(p);
+                if (Directory.Exists(lp)) { PFileAttributes = (uint)FileAttributes.Directory; return STATUS_SUCCESS; }
+                if (File.Exists(lp)) return STATUS_SUCCESS;
+                return STATUS_OBJECT_NAME_NOT_FOUND;
+            }
+            if (p == "/") { PFileAttributes |= (uint)FileAttributes.Directory; return STATUS_SUCCESS; }
+            var node = ResolveAsync(p).GetAwaiter().GetResult();
+            if (node == null)
+            {
+                // 云端没有，但可能是正在写入的文件（下载器写中途再开句柄校验/杀软扫描）：
+                // 本地磁盘语义下该文件对系统可见。
+                if (_openByPath.TryGetValue(p, out var openN) && !openN.IsDir && openN.Dirty) return STATUS_SUCCESS;
+                return STATUS_OBJECT_NAME_NOT_FOUND;
+            }
+            PFileAttributes = (uint)(node.IsDir ? FileAttributes.Directory : FileAttributes.Normal);
+            return STATUS_SUCCESS;
         }
-        if (p == "/") { PFileAttributes |= (uint)FileAttributes.Directory; return STATUS_SUCCESS; }
-        var node = ResolveAsync(p).GetAwaiter().GetResult();
-        if (node == null)
+        catch (Exception ex)
         {
-            // 云端没有，但可能是正在写入的文件（下载器写中途再开句柄校验/杀软扫描）：
-            // 本地磁盘语义下该文件对系统可见。
-            if (_openByPath.TryGetValue(p, out var openN) && !openN.IsDir && openN.Dirty) return STATUS_SUCCESS;
-            return STATUS_OBJECT_NAME_NOT_FOUND;
+            // 网络异常绝不能裸抛出回调（WinFsp 会以内部错误结束，且无日志可查）：
+            // QQ/奶牛快传整批下载失败、日志零痕迹就是这种形态。打日志后返回可重试的错误码。
+            _log("⚠ 名字解析异常 " + Norm(FileName) + "：" + ex.Message);
+            return STATUS_DATA_ERROR;
         }
-        PFileAttributes = (uint)(node.IsDir ? FileAttributes.Directory : FileAttributes.Normal);
-        return STATUS_SUCCESS;
     }
 
     public override Int32 GetSecurity(Object FileNode, Object Context, ref Byte[] SecurityDescriptor)
@@ -461,6 +473,23 @@ internal sealed class WpsFileSystem : FileSystemBase
     // ---------------- open/create ----------------
 
     public override Int32 Open(String FileName, UInt32 CreateOptions, UInt32 GrantedAccess,
+        out Object FileNode, out Object Context, out FileInfo FileInfo, out String NormalizedName)
+    {
+        FileNode = Context = null!; FileInfo = default; NormalizedName = FileName;
+        try
+        {
+            return OpenCore(FileName, CreateOptions, GrantedAccess,
+                out FileNode, out Context, out FileInfo, out NormalizedName);
+        }
+        catch (Exception ex)
+        {
+            // 回调内网络异常裸抛会变成 WinFsp 内部错误且无日志——统一兜底（可重试错误码 + 日志）
+            _log("⚠ 打开异常 " + Norm(FileName) + "：" + ex.Message);
+            return STATUS_DATA_ERROR;
+        }
+    }
+
+    private Int32 OpenCore(String FileName, UInt32 CreateOptions, UInt32 GrantedAccess,
         out Object FileNode, out Object Context, out FileInfo FileInfo, out String NormalizedName)
     {
         FileNode = Context = null!; FileInfo = default; NormalizedName = FileName;
@@ -535,6 +564,24 @@ internal sealed class WpsFileSystem : FileSystemBase
     }
 
     public override Int32 Create(String FileName, UInt32 CreateOptions, UInt32 GrantedAccess,
+        UInt32 FileAttributes, Byte[] SecurityDescriptor, UInt64 AllocationSize,
+        out Object FileNode, out Object Context, out FileInfo FileInfo, out String NormalizedName)
+    {
+        FileNode = Context = null!; FileInfo = default; NormalizedName = FileName;
+        try
+        {
+            return CreateCore(FileName, CreateOptions, GrantedAccess, FileAttributes, SecurityDescriptor, AllocationSize,
+                out FileNode, out Context, out FileInfo, out NormalizedName);
+        }
+        catch (Exception ex)
+        {
+            // 创建失败必须让下载器看到明确错误码而不是 WinFsp 内部错误，并留下日志线索
+            _log("⚠ 创建异常 " + Norm(FileName) + "：" + ex.Message);
+            return STATUS_DATA_ERROR;
+        }
+    }
+
+    private Int32 CreateCore(String FileName, UInt32 CreateOptions, UInt32 GrantedAccess,
         UInt32 FileAttributes, Byte[] SecurityDescriptor, UInt64 AllocationSize,
         out Object FileNode, out Object Context, out FileInfo FileInfo, out String NormalizedName)
     {
@@ -622,7 +669,7 @@ internal sealed class WpsFileSystem : FileSystemBase
                     else
                     {
                         if (live.TmpPath.Length == 0) live.TmpPath = NewTmpPath();
-                        live.TmpWrite = new FileStream(live.TmpPath, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20);
+                        live.TmpWrite = new FileStream(live.TmpPath, FileMode.Create, FileAccess.ReadWrite, FileShare.Read, 1 << 20);
                     }
                     live.Size = 0;
                     live.Dirty = true;
@@ -658,7 +705,7 @@ internal sealed class WpsFileSystem : FileSystemBase
         }
         // 打开本地暂存文件供 Write
         kept.TmpPath = NewTmpPath();
-        kept.TmpWrite = new FileStream(kept.TmpPath, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20);
+        kept.TmpWrite = new FileStream(kept.TmpPath, FileMode.Create, FileAccess.ReadWrite, FileShare.Read, 1 << 20);
         kept.Dirty = true;
         FileNode = kept;
         FileInfo = NodeInfo(kept);
@@ -671,22 +718,30 @@ internal sealed class WpsFileSystem : FileSystemBase
         FileInfo = default;
         var node = (WpsNode)FileNode;
         if (node.IsDir) return STATUS_ACCESS_DENIED;
-        lock (node.WriteSync)
+        try
         {
-            // 已在 Create 里建好暂存文件（disposition OVERWRITE_IF）；FILE_OVERWRITE 回调也走这里
-            if (node.TmpWrite == null)
+            lock (node.WriteSync)
             {
-                node.TmpPath = NewTmpPath();
-                node.TmpWrite = new FileStream(node.TmpPath, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20);
+                // 已在 Create 里建好暂存文件（disposition OVERWRITE_IF）；FILE_OVERWRITE 回调也走这里
+                if (node.TmpWrite == null)
+                {
+                    node.TmpPath = NewTmpPath();
+                    node.TmpWrite = new FileStream(node.TmpPath, FileMode.Create, FileAccess.ReadWrite, FileShare.Read, 1 << 20);
+                }
+                node.TmpWrite.SetLength(0);
+                node.Dirty = true;
+                node.Size = 0;
+                // FILE_OVERWRITE 打开的是云端已有文件：上传时必须覆盖它而不是新建（否则云端出现重名副本）
+                if (node.FileId > 0 && node.OverwriteFileId is null or 0) node.OverwriteFileId = node.FileId;
             }
-            node.TmpWrite.SetLength(0);
-            node.Dirty = true;
-            node.Size = 0;
-            // FILE_OVERWRITE 打开的是云端已有文件：上传时必须覆盖它而不是新建（否则云端出现重名副本）
-            if (node.FileId > 0 && node.OverwriteFileId is null or 0) node.OverwriteFileId = node.FileId;
+            FileInfo = NodeInfo(node);
+            return STATUS_SUCCESS;
         }
-        FileInfo = NodeInfo(node);
-        return STATUS_SUCCESS;
+        catch (Exception ex)
+        {
+            _log("⚠ 覆盖打开异常 " + node.Path + "：" + ex.Message);
+            return STATUS_DATA_ERROR;
+        }
     }
 
     // ---------------- io ----------------
@@ -921,7 +976,7 @@ internal sealed class WpsFileSystem : FileSystemBase
                 {
                     // 回收站内文件：写本地暂存文件
                     if (node.TmpWrite == null)
-                        node.TmpWrite = new FileStream(node.LocalPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read, 1 << 20);
+                        node.TmpWrite = new FileStream(node.LocalPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read, 1 << 20);
                 }
                 else if (node.TmpWrite == null)
                 {
@@ -939,7 +994,7 @@ internal sealed class WpsFileSystem : FileSystemBase
                     else
                     {
                         node.TmpPath = NewTmpPath();
-                        node.TmpWrite = new FileStream(node.TmpPath, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20);
+                        node.TmpWrite = new FileStream(node.TmpPath, FileMode.Create, FileAccess.ReadWrite, FileShare.Read, 1 << 20);
                     }
                     node.Dirty = true;
                 }
@@ -973,15 +1028,25 @@ internal sealed class WpsFileSystem : FileSystemBase
     {
         FileInfo = default;
         var node = (WpsNode)FileNode;
-        if (node.IsRecycled) { FileInfo = RecycledFi(node); return STATUS_SUCCESS; }
-        if (!node.IsDir && node.FileId > 0 && !node.Dirty)
+        try
         {
-            // 尽量拿云端最新大小
-            var d = _tree.ResolveAsync(node.Path).GetAwaiter().GetResult();
-            if (d != null && !d.IsDir) node.Size = d.Size;
+            if (node.IsRecycled) { FileInfo = RecycledFi(node); return STATUS_SUCCESS; }
+            if (!node.IsDir && node.FileId > 0 && !node.Dirty)
+            {
+                // 尽量拿云端最新大小
+                var d = _tree.ResolveAsync(node.Path).GetAwaiter().GetResult();
+                if (d != null && !d.IsDir) node.Size = d.Size;
+            }
+            FileInfo = NodeInfo(node);
+            return STATUS_SUCCESS;
         }
-        FileInfo = NodeInfo(node);
-        return STATUS_SUCCESS;
+        catch (Exception ex)
+        {
+            // 元数据查询失败不致命：用本地已知信息应答，不让 Explorer/下载器崩溃
+            _log("⚠ 查询文件信息异常 " + node.Path + "：" + ex.Message);
+            FileInfo = NodeInfo(node);
+            return STATUS_SUCCESS;
+        }
     }
 
     public override Int32 SetBasicInfo(Object FileNode, Object Context, UInt32 FileAttributes,
@@ -1358,7 +1423,11 @@ internal sealed class WpsFileSystem : FileSystemBase
                                : FileFi(new FileInfoDto { Name = d.Name, Mtime = d.Mtime, Ctime = d.Ctime, Id = d.FileId, Size = d.Size });
             return STATUS_SUCCESS;
         }
-        catch { return STATUS_OBJECT_NAME_NOT_FOUND; }
+        catch (Exception ex)
+        {
+            _log("⚠ 子项解析异常 " + node.Path + "/" + FileName + "：" + ex.Message);
+            return STATUS_DATA_ERROR;
+        }
     }
 
     public override void Cleanup(Object FileNode, Object Context, String FileName, UInt32 Flags)

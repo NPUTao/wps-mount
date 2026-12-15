@@ -18,7 +18,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <DebugType>none</DebugType>
-    <Version>2.2.1</Version>
+    <Version>2.2.2</Version>
     <!-- 自定义 Main 入口（单实例 + autostart 参数）必须禁用自动生成的 Main -->
     <DefineConstants>DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <ApplicationIcon>Assets\tray.ico</ApplicationIcon>
